@@ -1,0 +1,24 @@
+[version=100, target=main, feature=fast_story]
+// All input queries in the two dedicated native cutscene-skip states.
+// Both cinematic variants retain the stock eligibility, guide readiness,
+// confirmation, and teardown. No shared UI/controller input is patched.
+4A8CC4 BL fastStoryCinematicTriggerShim
+4A8CF8 BL fastStoryCinematicGuideShim
+4A8D78 BL fastStoryCinematicTriggerShim
+4A8DA4 BL fastStoryCinematicGuideShim
+4A8FE8 BL fastStoryCinematicDecideShim
+
+// Registered in-stage demos; native requester and skip eligibility stay intact.
+4EFA48 BL fastStoryStageGuideShim
+4EFAE8 BL fastStoryStageTriggerShim
+4EFE28 BL fastStoryStageDecideShim
+
+// NPC-only text reveal and paged advance; these are not selection inputs.
+20DF2C BL fastStoryTalkRevealAbi
+20E0A8 BL fastStoryTalkAdvanceAbi
+
+// Crazy Cap ordinary + new-item greetings only, not transactions or receipts.
+317A60 BL fastStoryShopRevealAbi
+317DDC BL fastStoryShopRevealAbi
+317B40 BL fastStoryShopGreetingDoneAbi
+317EA4 BL fastStoryShopGreetingDoneAbi
