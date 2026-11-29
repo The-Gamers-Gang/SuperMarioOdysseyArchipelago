@@ -13,6 +13,9 @@ int guideQueries;
 int cancelQueries;
 int decideQueries;
 int moveUpCalls;
+const void* activeRequester;
+int skipCalls;
+void otherSkip(void*) { ++skipCalls; }
 
 template <typename T, std::size_t Size>
 void put(std::array<unsigned char, Size>& storage, std::size_t offset, T value) {
@@ -25,6 +28,9 @@ bool rs::isTriggerAppearSkipGuide(const al::IUseSceneObjHolder*) { ++guideQuerie
 bool rs::isTriggerDemoCancel(const al::IUseSceneObjHolder*) { ++cancelQueries; return nativeCancel; }
 bool rs::isTriggerUiDecide(const al::IUseSceneObjHolder*) { ++decideQueries; return nativeDecide; }
 bool al::WindowConfirm::tryUp() { ++moveUpCalls; return false; }
+
+const void* rs::getDemoSkipRequester(const al::Scene*) { return activeRequester; }
+extern "C" void fastStoryMeetCappySkipThunk(void*) { ++skipCalls; }
 
 int main() {
     std::array<unsigned char, 0x30> state{};
@@ -66,4 +72,31 @@ int main() {
     assert(!fastStoryOpeningDecide(nullptr, state.data()));
     assert(moveUpCalls == 1);
     assert(guideQueries == 8 && cancelQueries == 8 && decideQueries == 11);
+
+    std::array<unsigned char, 0x28> methods{};
+    std::array<unsigned char, 0x08> requester{};
+    assert(!fastStoryCapGuide(nullptr, nullptr));
+    assert(!fastStoryCapTrigger(nullptr, state.data()));
+    put(requester, 0, methods.data());
+    activeRequester = requester.data();
+    put(methods, 0x10, &otherSkip);
+    put(state, 0x20, window.data());
+    assert(!fastStoryCapGuide(nullptr, state.data()));
+    assert(!fastStoryCapDecide(nullptr, state.data()));
+    nativeGuide = nativeCancel = nativeDecide = true;
+    assert(fastStoryCapGuide(nullptr, state.data()));
+    assert(fastStoryCapTrigger(nullptr, state.data()));
+    assert(fastStoryCapDecide(nullptr, state.data()));
+    nativeGuide = nativeCancel = nativeDecide = false;
+    put(methods, 0x10, &fastStoryMeetCappySkipThunk);
+    assert(fastStoryCapGuide(nullptr, state.data()));
+    assert(fastStoryCapTrigger(nullptr, state.data()));
+    put(window, 0x134, 1);
+    assert(!fastStoryCapDecide(nullptr, state.data()));
+    assert(moveUpCalls == 2);
+    put(window, 0x134, 0);
+    assert(fastStoryCapDecide(nullptr, state.data()));
+    activeRequester = nullptr;
+    assert(!fastStoryCapDecide(nullptr, state.data()));
+    assert(skipCalls == 0);
 }

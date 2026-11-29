@@ -4,3 +4,8 @@
 4A8DA4 BL fastStoryOpeningGuideShim
 4A8D78 BL fastStoryOpeningTriggerShim
 4A8FE8 BL fastStoryOpeningDecideShim
+
+// These calls preserve the normal guide, readiness and confirmation checks.
+4EFA48 BL fastStoryCapGuideShim
+4EFAE8 BL fastStoryCapTriggerShim
+4EFE28 BL fastStoryCapDecideShim

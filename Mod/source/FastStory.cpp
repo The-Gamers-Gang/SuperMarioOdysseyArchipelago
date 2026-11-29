@@ -14,6 +14,7 @@ T loadField(const void* object, std::size_t offset) {
 // Bind the actual vanilla callees using their existing 1.0.0 ABI.
 namespace al {
 class IUseSceneObjHolder;
+class Scene;
 class WindowConfirm {
 public:
     bool tryUp();
@@ -23,6 +24,7 @@ namespace rs {
 bool isTriggerAppearSkipGuide(const al::IUseSceneObjHolder*);
 bool isTriggerDemoCancel(const al::IUseSceneObjHolder*);
 bool isTriggerUiDecide(const al::IUseSceneObjHolder*);
+const void* getDemoSkipRequester(const al::Scene*);
 }
 
 static bool isPreCapOpening(const void* skipState) {
@@ -58,7 +60,47 @@ extern "C" bool fastStoryOpeningDecide(const al::IUseSceneObjHolder* originalArg
     return choice == 0;
 }
 
-// At all three reviewed call sites x19 holds the skip-state this pointer.
+
+extern "C" void fastStoryMeetCappySkipThunk(void*);
+
+static bool isFirstCappyConversation(const void* skipState) {
+    const auto* scene = loadField<const al::Scene*>(skipState, 0x18);
+    if (!scene)
+        return false;
+    // Use only the still-active requester's exact native skip callback.
+    // OpeningStageStartCapManHero registers it from the MeetFirst event.
+    using SkipMethod = void (*)(void*);
+    const void* requester = rs::getDemoSkipRequester(scene);
+    const void* methods = loadField<const void*>(requester, 0);
+    return loadField<SkipMethod>(methods, 0x10) == &fastStoryMeetCappySkipThunk;
+}
+
+extern "C" bool fastStoryCapGuide(const al::IUseSceneObjHolder* originalArg,
+                                  const void* skipState) {
+    return rs::isTriggerAppearSkipGuide(originalArg) || isFirstCappyConversation(skipState);
+}
+
+extern "C" bool fastStoryCapTrigger(const al::IUseSceneObjHolder* originalArg,
+                                    const void* skipState) {
+    return rs::isTriggerDemoCancel(originalArg) || isFirstCappyConversation(skipState);
+}
+
+extern "C" bool fastStoryCapDecide(const al::IUseSceneObjHolder* originalArg,
+                                   const void* skipState) {
+    if (rs::isTriggerUiDecide(originalArg))
+        return true;
+    if (!isFirstCappyConversation(skipState))
+        return false;
+    auto* window = loadField<al::WindowConfirm*>(skipState, 0x20);
+    if (!window)
+        return false;
+    const int choice = loadField<int>(window, 0x134);
+    if (choice == 1)
+        window->tryUp(); // Stock input readiness; decide on a later frame.
+    return choice == 0;
+}
+
+// At the six reviewed call sites x19 holds the skip-state this pointer.
 // Only x1 (an unused caller-saved register at the original boolean query) is
 // added; tail-branch so x30 remains the original caller's return address.
 #if defined(__aarch64__)
@@ -85,6 +127,26 @@ _Z26fastStoryOpeningDecideShimv:
     mov x1, x19
     b fastStoryOpeningDecide
     .size _Z26fastStoryOpeningDecideShimv, .-_Z26fastStoryOpeningDecideShimv
+    .global _Z21fastStoryCapGuideShimv
+    .type _Z21fastStoryCapGuideShimv, %function
+_Z21fastStoryCapGuideShimv:
+    mov x1, x19
+    b fastStoryCapGuide
+    .size _Z21fastStoryCapGuideShimv, .-_Z21fastStoryCapGuideShimv
+
+    .global _Z23fastStoryCapTriggerShimv
+    .type _Z23fastStoryCapTriggerShimv, %function
+_Z23fastStoryCapTriggerShimv:
+    mov x1, x19
+    b fastStoryCapTrigger
+    .size _Z23fastStoryCapTriggerShimv, .-_Z23fastStoryCapTriggerShimv
+
+    .global _Z22fastStoryCapDecideShimv
+    .type _Z22fastStoryCapDecideShimv, %function
+_Z22fastStoryCapDecideShimv:
+    mov x1, x19
+    b fastStoryCapDecide
+    .size _Z22fastStoryCapDecideShimv, .-_Z22fastStoryCapDecideShimv
     .popsection
 )");
 

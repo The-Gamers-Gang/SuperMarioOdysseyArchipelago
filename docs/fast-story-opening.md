@@ -1,11 +1,12 @@
-# Fast Story: pre-Cap opening cutscene
+# Fast Story: opening cinematic and first Cappy conversation
 
-The optional 1.0.0 emulator build can skip only the named **DemoOpeningStage**
+The optional 1.0.0 emulator build skips the named **DemoOpeningStage**
 cinematic (Mario and Bowser above Peach's Castle), using the game's own skip
-guide and confirmation. It does not skip playable Cap/Cappy initialization,
+guide and confirmation. It also proposes a native skip for Cappy’s first conversation,
+pending runtime QA. It does not bypass playable Cap/Cappy initialization,
 the Cap wire, kingdom transitions, story moons, boss intros, or shop dialogue
 or purchases. There is no APWorld, seed, connector protocol, or save-format
-option. The ordinary build is unchanged at all three input call sites.
+option. The ordinary build is unchanged at all six input call sites.
 
 Opt-in emulator build:
 
@@ -49,9 +50,12 @@ gameplay behavior.
 ## Follow-up: dialogue coverage
 
 The first playable Cap conversation ("So sorry for running away like that")
-is a separate in-stage event with its own native + Skip prompt. It is not
-covered by the opening cutscene hook. Audit and allowlist its exact native
-event first. Use the game's existing skip flow and check that Cappy joins
+is a separate in-stage event with its own native + Skip prompt. The optional
+stage hooks match the currently registered requester's exact native skip
+callback from the first-meet event. The native eligibility, guide, and
+confirmation routines still run. Only the game calls the actor's skip callback.
+The new callsites are separate from the three cinematic input hooks.
+In-game QA still needs to check that Cappy joins
 normally, capture and controls work, and the first wire enters the seed's
 selected kingdom. Verify a genuine check reaches Archipelago there.
 
