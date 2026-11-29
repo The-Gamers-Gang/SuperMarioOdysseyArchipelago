@@ -906,12 +906,16 @@ void stageInitHook(al::ActorInitInfo *info, StageScene *curScene, al::PlacementI
     int worldScenario =
         GameDataFunction::getWorldScenarioNo(info->mActorSceneInfo.mSceneObjHolder, worldId);
 
+#if !EMU
+    // Keep the original Switch workaround. On Ryujinx, forcing Cappy here can
+    // corrupt Mario's intro appearance and stall the scene on a fresh save.
     // Enable Cappy on load into Cap Intro
     if (worldId == 0 && worldScenario < 2 && !GameDataFunction::isEnableCap(accessor))
     {
 		__asm("MOVZ W0, #0"); // Skips the laying down anim, stopping a softlock on new game (Anim is called: DemoOpeningDown)
         GameDataFunction::enableCap(accessor);
     }
+#endif
 
     if (worldScenario > Client::getScenario(worldId))
     {
