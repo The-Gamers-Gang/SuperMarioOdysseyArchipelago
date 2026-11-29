@@ -60,4 +60,75 @@ int main() {
     assert(capOpeningShortDeparture(odysseyQA, Wooded, capHome, 1, waterfall, false) == -1);
     assert(capOpeningShortDeparture(ShortOrder{}, Cap, capHome, 1, waterfall, false) == -1);
     assert(capOpeningShortDeparture(ShortOrder{{Cascade, Snow}, 2}, Cap, capHome, 1, waterfall, false) == -1);
+    // Snow is the first QA kingdom, even though Cascade/Sand may have
+    // vanilla unlocked flags. Progression must follow seed order instead.
+    const auto bit = [](int world) { return std::uint32_t{1} << world; };
+    const auto snowVisited = bit(Cap) | bit(Snow);
+    const auto vanillaUnlocked = snowVisited | bit(Cascade) | bit(Sand) | bit(Seaside);
+    ShortGlobeProgress snow{Snow, snowVisited, vanillaUnlocked, false};
+    assert(shortGlobeChoice(ShortOrder{}, snow, Sand) == GlobeChoice::Native);
+    assert(shortGlobeChoice(odysseyQA, snow, Cap) == GlobeChoice::Revisit);
+    assert(allowsShortCapReturn(odysseyQA, Snow, Cap, true, true));
+    assert(!allowsShortCapReturn(ShortOrder{}, Snow, Cap, true, true));
+    assert(!allowsShortCapReturn(odysseyQA, Sand, Cap, true, true));
+    assert(!allowsShortCapReturn(odysseyQA, Cap, Cap, true, true));
+    assert(!allowsShortCapReturn(odysseyQA, Snow, Cascade, true, true));
+    assert(!allowsShortCapReturn(odysseyQA, Snow, Cap, false, true));
+    assert(!allowsShortCapReturn(odysseyQA, Snow, Cap, true, false));
+    assert(shortGlobeChoice(odysseyQA, snow, Snow) == GlobeChoice::Current);
+    assert(shortGlobeChoice(odysseyQA, snow, Cascade) == GlobeChoice::Blocked);
+    assert(shortGlobeChoice(odysseyQA, snow, Seaside) == GlobeChoice::Blocked);
+    assert(shortGlobeChoice(odysseyQA, snow, Sand) == GlobeChoice::Blocked);
+    auto menu = shortGlobeMenu(odysseyQA, snow);
+    assert(menu.count == 2 && menu.unlocked[0] == Cap && menu.unlocked[1] == Snow);
+    assert(menu.next == -1);
+    snow.canDepartCurrent = true;
+    menu = shortGlobeMenu(odysseyQA, snow);
+    assert(menu.count == 2 && menu.unlocked[0] == Cap && menu.unlocked[1] == Snow);
+    assert(menu.next == Cascade);
+    assert(shortGlobeChoice(odysseyQA, snow, Cascade) == GlobeChoice::Next);
+    assert(shortGlobeChoice(odysseyQA, snow, Seaside) == GlobeChoice::Blocked);
+    assert(shortGlobeChoice(odysseyQA, snow, Bowser) == GlobeChoice::Blocked);
+    snow.unlocked &= ~bit(Cascade);
+    assert(shortGlobeChoice(odysseyQA, snow, Cascade) == GlobeChoice::Next);
+    ShortGlobeProgress backtracking{Snow, snowVisited | bit(Cascade), vanillaUnlocked, true};
+    assert(shortGlobeChoice(odysseyQA, backtracking, Cascade) == GlobeChoice::Revisit);
+    assert(shortGlobeChoice(odysseyQA, backtracking, Seaside) == GlobeChoice::Blocked);
+    backtracking.visited |= bit(Metro);  // a later stale flag is not a path
+    backtracking.unlocked |= bit(Metro);
+    assert(shortGlobeChoice(odysseyQA, backtracking, Metro) == GlobeChoice::Blocked);
+    assert(shortGlobeChoice(odysseyQA, {Metro, vanillaUnlocked, vanillaUnlocked, true}, Bowser)
+           == GlobeChoice::Next);
+    assert(shortGlobeChoice(odysseyQA, {Bowser, bit(Bowser), bit(Bowser), true}, Moon)
+           == GlobeChoice::Next);
+    assert(shortGlobeChoice(odysseyQA, {Sand, bit(Sand), bit(Sand), true}, Cascade)
+           == GlobeChoice::Blocked);
+
+    const ShortOrder routedRevisit{{Seaside, Snow, Cascade}, 3};
+    const int rocket = 0, anotherRocket = 0, file = 0, anotherFile = 0;
+    const char* sea = shortHome(Seaside);
+    // Same native stage target as the automatic transition: the marker,
+    // not the destination or the stage's isReturn flag, distinguishes it.
+    assert(nextShort(routedRevisit, Snow, sea) == Cascade);
+    ExplicitGlobeSelection confirmed{&rocket, &file, Snow, Seaside};
+    assert(confirmed.consume(routedRevisit, &rocket, &file, Snow, Seaside, sea));
+    assert(!confirmed.consume(routedRevisit, &rocket, &file, Snow, Seaside, sea));
+    confirmed = {&rocket, &file, Snow, Seaside};
+    assert(!confirmed.consume(routedRevisit, &anotherRocket, &file, Snow, Seaside, sea));
+    confirmed = {&rocket, &file, Snow, Seaside};
+    assert(!confirmed.consume(routedRevisit, &rocket, &anotherFile, Snow, Seaside, sea));
+    confirmed = {&rocket, &file, Snow, Seaside};
+    assert(!confirmed.consume(routedRevisit, &rocket, &file, Snow, Cascade, sea));
+    confirmed = {&rocket, &file, Snow, Seaside};
+    assert(!confirmed.consume(routedRevisit, &rocket, &file, Snow, Seaside, home(Cascade)));
+    confirmed = {&rocket, &file, Snow, Seaside};
+    assert(!confirmed.consume(routedRevisit, &rocket, &file, Cascade, Seaside, sea));
+    confirmed = {&rocket, &file, Snow, Cascade};
+    assert(confirmed.consume(routedRevisit, &rocket, &file, Snow, Cascade, home(Cascade)));
+    confirmed = {&rocket, &file, Snow, Luncheon};
+    assert(!confirmed.consume(routedRevisit, &rocket, &file, Snow, Luncheon, shortHome(Luncheon)));
+    confirmed = {&rocket, &file, Snow, Seaside};
+    assert(!confirmed.consume(ShortOrder{}, &rocket, &file, Snow, Seaside, sea));
+    ExplicitGlobeSelection capRevisit{&odysseyQA, &snow, Snow, Cap};
+    assert(capRevisit.consume(odysseyQA, &odysseyQA, &snow, Snow, Cap, "CapWorldHomeStage"));
 }

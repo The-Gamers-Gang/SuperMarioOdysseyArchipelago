@@ -214,6 +214,16 @@ B59E28 B seadPrintHook // sead::system::print
 // FUN_71003126ec(LiveActor *param_1)
 312734 BL getUnlockShineNumByWorldId
 
+// Odyssey 1.0.0 StageSceneStateWorldMap::appear only; native BL sites verified.
+501240 BL shortGlobeUnlockedCountScene // original 52AF30
+50129C BL shortGlobeUnlockedScene     // original 52AEE0
+501350 BL shortGlobeNextCountScene     // original 52B06C
+501378 BL shortGlobeNextScene         // original 52B028
+// Re-enumeration helper called by this same WorldMap state.
+502188 BL shortGlobeUnlockedCountScene // original 52AF30
+5021A0 BL shortGlobeUnlockedScene      // original 52AEE0
+5021B4 BL shortGlobeUnlockedCountScene // original 52AF30
+
 // GameDataFunction::calcWorldNumForShineList(LayoutActor *param_1)
 52b154 MOV X0, #17
 
@@ -354,3 +364,12 @@ B59E28 B seadPrintHook // sead::system::print
 
 // 891394 BL drawInitHook
 // 91328 BL updateInitHook
+[version=100, target=main]
+// Confirming Cap must not depend on visiting an omitted Sand Kingdom.
+503838 BL shortGlobeCapGateAbi // original 527F14
+
+// Record explicit globe choices (normal state and inlined nerve execute).
+503EF4 BL shortGlobeRecordDecision // original decideWorldMap, 312234
+5040FC BL shortGlobeRecordDecision // original decideWorldMap, 312234
+// Consume only at the verified Rocket takeoff call; Story calls stay native.
+311290 BL shortGlobeWarpAbi // original tryChangeNextStageWithDemoWorldWarp, 527B10

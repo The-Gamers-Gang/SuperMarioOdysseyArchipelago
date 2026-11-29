@@ -6,3 +6,7 @@ _ZN14PlayerFunction19initMarioDepthModelEPN2al9LiveActorEbb = 0x445DF4 - 0x2C630
 
 gameDrawTable = 0x1DDFB38 - 0x2C63000;
 gameUpdateTable = 0x1DDFAD8 - 0x2C63000;
+PROVIDE(_ZN16GameDataFunction16isAlreadyGoWorldE22GameDataHolderAccessori = 0x527F14 - 0x2C63000);
+/* Stock 1.0.0 world-map decision and synchronous rocket warp. */
+HIDDEN(nativeGlobeDecide = 0x312234 - 0x2C63000);
+HIDDEN(nativeGlobeDemoWarp = 0x527B10 - 0x2C63000);
