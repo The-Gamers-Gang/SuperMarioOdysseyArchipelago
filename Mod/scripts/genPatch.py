@@ -1,4 +1,4 @@
-import os, sys, re, ctypes, struct
+import os, sys, re, ctypes, struct, argparse
 from keystone import *
 
 class Patch:
@@ -179,7 +179,8 @@ def addPatchFromFile(patchFilePath):
     PATCH_VERSION_ALL = "all"
     patchVars = {
         "version" : None,
-        "target" : "main"
+        "target" : "main",
+        "feature" : None
     }
 
     with open(patchFilePath) as patchFile:
@@ -209,6 +210,9 @@ def addPatchFromFile(patchFilePath):
             if patchVars["version"] != buildVersion and patchVars["version"] != PATCH_VERSION_ALL:
                 continue
 
+            if patchVars["feature"] is not None and patchVars["feature"] not in enabled_features:
+                continue
+
             # parse patches
             addressSplit = line.split(' ', 1)
             isInMultiPatch = addressSplit[0].endswith(':')
@@ -236,11 +240,14 @@ def addPatchFromFile(patchFilePath):
 
             addPatchToPatchlist(patchTarget, patchAddress, patchContent)
 
-if len(sys.argv) < 2:
-    print('Usage: ' + sys.argv[0] + ' [version]')
-    sys.exit(-1)
-
-buildVersion = sys.argv[1]
+parser = argparse.ArgumentParser()
+parser.add_argument("version")
+parser.add_argument("--fast-story", choices=("0", "1"), default="0")
+args = parser.parse_args()
+buildVersion = args.version
+if args.fast_story == "1" and buildVersion != "100":
+    parser.error("Fast Story is verified only for SMO 1.0.0")
+enabled_features = {"fast_story"} if args.fast_story == "1" else set()
 initConfig()
 SLMapFilePath = os.path.join("build" + buildVersion, os.path.basename(os.getcwd()) + buildVersion + ".map")
 with open(SLMapFilePath, 'r') as f:

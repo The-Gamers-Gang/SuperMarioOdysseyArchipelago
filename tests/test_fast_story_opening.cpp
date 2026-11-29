@@ -1,0 +1,69 @@
+// Host test for the exact scope and native dialog delegation.
+#include <array>
+#include <cassert>
+#include <cstring>
+
+#include "../Mod/source/FastStory.cpp"
+
+namespace {
+bool nativeGuide;
+bool nativeCancel;
+bool nativeDecide;
+int guideQueries;
+int cancelQueries;
+int decideQueries;
+int moveUpCalls;
+
+template <typename T, std::size_t Size>
+void put(std::array<unsigned char, Size>& storage, std::size_t offset, T value) {
+    assert(offset + sizeof(value) <= storage.size());
+    std::memcpy(storage.data() + offset, &value, sizeof(value));
+}
+}
+
+bool rs::isTriggerAppearSkipGuide(const al::IUseSceneObjHolder*) { ++guideQueries; return nativeGuide; }
+bool rs::isTriggerDemoCancel(const al::IUseSceneObjHolder*) { ++cancelQueries; return nativeCancel; }
+bool rs::isTriggerUiDecide(const al::IUseSceneObjHolder*) { ++decideQueries; return nativeDecide; }
+bool al::WindowConfirm::tryUp() { ++moveUpCalls; return false; }
+
+int main() {
+    std::array<unsigned char, 0x30> state{};
+    std::array<unsigned char, 0xa0> scene{};
+    std::array<unsigned char, 0x18> resourceKeeper{};
+    std::array<unsigned char, 0x168> window{};
+    assert(!fastStoryOpeningGuide(nullptr, nullptr));
+    assert(!fastStoryOpeningTrigger(nullptr, nullptr));
+    assert(!fastStoryOpeningDecide(nullptr, nullptr));
+    put(state, 0x18, scene.data());
+    put(scene, 0x88, resourceKeeper.data());
+    for (const char* stage : {"CapWorldHomeStage", "DemoMeetCapNpcSubStage",
+                              "DemoOpeningStageOther", "DemoStartWorldWaterfallStage",
+                              "SnowWorldHomeStage"}) {
+        put(resourceKeeper, 0x08, stage);
+        put(state, 0x20, window.data());
+        put(window, 0x134, 1);
+        assert(!fastStoryOpeningGuide(nullptr, state.data()));
+        assert(!fastStoryOpeningTrigger(nullptr, state.data()));
+        assert(!fastStoryOpeningDecide(nullptr, state.data()));
+    }
+    assert(moveUpCalls == 0);
+    nativeGuide = nativeCancel = nativeDecide = true;
+    assert(fastStoryOpeningGuide(nullptr, state.data()));
+    assert(fastStoryOpeningTrigger(nullptr, state.data()));
+    assert(fastStoryOpeningDecide(nullptr, state.data()));
+    assert(moveUpCalls == 0);
+    nativeGuide = nativeCancel = nativeDecide = false;
+    put(resourceKeeper, 0x08, static_cast<const char*>("DemoOpeningStage"));
+    assert(fastStoryOpeningGuide(nullptr, state.data()));
+    assert(fastStoryOpeningTrigger(nullptr, state.data()));
+    assert(!fastStoryOpeningDecide(nullptr, state.data())); // Cursor move, not confirmation.
+    assert(moveUpCalls == 1);
+    put(window, 0x134, 23);
+    assert(!fastStoryOpeningDecide(nullptr, state.data()));
+    put(window, 0x134, 0); // Native Yes position after animation.
+    assert(fastStoryOpeningDecide(nullptr, state.data()));
+    put(state, 0x20, static_cast<void*>(nullptr));
+    assert(!fastStoryOpeningDecide(nullptr, state.data()));
+    assert(moveUpCalls == 1);
+    assert(guideQueries == 8 && cancelQueries == 8 && decideQueries == 11);
+}

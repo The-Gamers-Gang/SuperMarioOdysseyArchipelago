@@ -1,0 +1,6 @@
+[version=100, target=main, feature=fast_story]
+// Only replace input queries. The native guide and confirmation require
+// eligibility/ready state, select the native Skip nerve, and clean up.
+4A8DA4 BL fastStoryOpeningGuideShim
+4A8D78 BL fastStoryOpeningTriggerShim
+4A8FE8 BL fastStoryOpeningDecideShim

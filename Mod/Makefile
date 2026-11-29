@@ -10,6 +10,7 @@ IP ?= 10.0.0.221 # ftp server ip (usually is switch's local IP)
 DEBUGLOG ?= 0 # defaults to disable debug logger 
 SERVERIP ?= 0.0.0.0 # put debug logger server IP here
 ISEMU ?= 0 # set to 1 to compile for emulators
+FAST_STORY ?= 0 # 1: opt in to the native pre-Cap opening cutscene skip
 
 PROJNAME ?= StarlightBase
 
@@ -31,7 +32,7 @@ starlight:
 starlight_patch_$(SMOVER)/*.ips: patches/*.slpatch patches/configs/$(SMOVER).config patches/maps/$(SMOVER)/*.map \
 								build$(SMOVER)/$(shell basename $(CURDIR))$(SMOVER).map scripts/genPatch.py
 	@rm -f starlight_patch_$(SMOVER)/*.ips
-	python3 scripts/genPatch.py $(SMOVER)
+	python3 scripts/genPatch.py $(SMOVER) --fast-story $(FAST_STORY)
 
 # builds project with the file structure and flags used for emulators
 emu:
