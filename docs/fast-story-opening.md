@@ -63,3 +63,15 @@ For later bespoke scenes, audit the exact native event and its skip/close path b
 adding it. Prioritize natively skippable story and boss intros. Keep transaction prompts, choices, rewards, item receipts,
 mandatory progression, and unrecognized events manual. No global advance or
 confirm injection. This is not part of the route/globe patch.
+
+## Outgoing Odyssey travel cinematic
+
+The opt-in uses the native, skippable outgoing Odyssey interstitial's
+exact selected return state. It follows the stock confirmation and
+screen/load path. It does not shorten the physical rocket departure before
+the interstitial or skip destination loading and arrival.
+
+QA: pick one new destination and one visited kingdom, let the outgoing
+interstitial skip on its own, and verify actual arrival and a new AP check.
+Run once with the option off to compare. The on-stage rocket animation and
+landing still play in both builds.

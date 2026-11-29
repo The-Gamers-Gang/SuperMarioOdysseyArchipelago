@@ -24,3 +24,7 @@ HIDDEN(fastDialogueIconIsWaiting = 0x1EA7F0 - 0x2C63000);
 HIDDEN(fastDialogueIconIsDecided = 0x1EA7E4 - 0x2C63000);
 HIDDEN(fastDialogueSetNerve = 0x959AF4 - 0x2C63000);
 HIDDEN(fastDialogueIconDecideNerve = 0x1CC60A8 - 0x2C63000);
+
+/* Native DemoChangeWorldScene's DemoBegin nerve, passed at 0x4a6f78.
+   Compare its address only; never call or write the native nerve. */
+fastStoryOdysseyDemoBeginNerve = 0x1D842B0 - 0x2C63000;

@@ -5,6 +5,8 @@
 
 #include "../Mod/source/FastStory.cpp"
 
+extern "C" const unsigned char fastStoryOdysseyDemoBeginNerve = 0;
+
 namespace {
 bool nativeGuide;
 bool nativeCancel;
@@ -33,7 +35,7 @@ const void* rs::getDemoSkipRequester(const al::Scene*) { return activeRequester;
 extern "C" void fastStoryMeetCappySkipThunk(void*) { ++skipCalls; }
 
 int main() {
-    std::array<unsigned char, 0x30> state{};
+    std::array<unsigned char, 0x48> state{};
     std::array<unsigned char, 0xa0> scene{};
     std::array<unsigned char, 0x18> resourceKeeper{};
     std::array<unsigned char, 0x168> window{};
@@ -99,4 +101,29 @@ int main() {
     activeRequester = nullptr;
     assert(!fastStoryCapDecide(nullptr, state.data()));
     assert(skipCalls == 0);
+
+    // The same native input wrappers allow only an exact outgoing flight
+    // nerve owned by the active scene, never the shared arrival/other paths.
+    std::array<unsigned char, 0x1c0> flightScene{};
+    const unsigned char arrivalNerve = 0;
+    put(state, 0x18, flightScene.data());
+    put(state, 0x20, window.data());
+    put(flightScene, 0x1b8, state.data());
+    put(state, 0x40, &arrivalNerve);
+    assert(!fastStoryOpeningGuide(nullptr, state.data()));
+    assert(!fastStoryOpeningTrigger(nullptr, state.data()));
+    assert(!fastStoryOpeningDecide(nullptr, state.data()));
+    put(state, 0x40, &fastStoryOdysseyDemoBeginNerve);
+    put(flightScene, 0x1b8, static_cast<void*>(nullptr));
+    assert(!fastStoryOpeningGuide(nullptr, state.data()));
+    assert(!fastStoryOpeningTrigger(nullptr, state.data()));
+    assert(!fastStoryOpeningDecide(nullptr, state.data()));
+    put(flightScene, 0x1b8, state.data());
+    assert(fastStoryOpeningGuide(nullptr, state.data()));
+    assert(fastStoryOpeningTrigger(nullptr, state.data()));
+    put(window, 0x134, 1);
+    assert(!fastStoryOpeningDecide(nullptr, state.data()));
+    assert(moveUpCalls == 3);
+    put(window, 0x134, 0);
+    assert(fastStoryOpeningDecide(nullptr, state.data()));
 }

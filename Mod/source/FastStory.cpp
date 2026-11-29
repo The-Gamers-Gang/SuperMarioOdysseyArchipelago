@@ -27,6 +27,18 @@ bool isTriggerUiDecide(const al::IUseSceneObjHolder*);
 const void* getDemoSkipRequester(const al::Scene*);
 }
 
+// Linker symbol for the native outgoing DemoBegin nerve; used as identity
+// only. The game writes it as the skip state's return nerve before calling
+// either input query, and retains it through the stock confirmation.
+extern "C" const unsigned char fastStoryOdysseyDemoBeginNerve __attribute__((visibility("hidden")));
+
+static bool isOutgoingOdysseyCinematic(const void* skipState) {
+    if (loadField<const void*>(skipState, 0x40) != &fastStoryOdysseyDemoBeginNerve)
+        return false;
+    const auto* scene = loadField<const void*>(skipState, 0x18);
+    return scene && loadField<const void*>(scene, 0x1b8) == skipState;
+}
+
 static bool isPreCapOpening(const void* skipState) {
     // DemoSceneStateSkipDemo -> al::Scene -> StageResourceKeeper -> stage name.
     const auto* scene = loadField<const void*>(skipState, 0x18);
@@ -35,21 +47,25 @@ static bool isPreCapOpening(const void* skipState) {
     return stage && std::strcmp(stage, "DemoOpeningStage") == 0;
 }
 
+static bool isFastStoryCinematic(const void* skipState) {
+    return isOutgoingOdysseyCinematic(skipState) || isPreCapOpening(skipState);
+}
+
 extern "C" bool fastStoryOpeningGuide(const al::IUseSceneObjHolder* originalArg,
                                       const void* skipState) {
-    return rs::isTriggerAppearSkipGuide(originalArg) || isPreCapOpening(skipState);
+    return rs::isTriggerAppearSkipGuide(originalArg) || isFastStoryCinematic(skipState);
 }
 
 extern "C" bool fastStoryOpeningTrigger(const al::IUseSceneObjHolder* originalArg,
                                         const void* skipState) {
-    return rs::isTriggerDemoCancel(originalArg) || isPreCapOpening(skipState);
+    return rs::isTriggerDemoCancel(originalArg) || isFastStoryCinematic(skipState);
 }
 
 extern "C" bool fastStoryOpeningDecide(const al::IUseSceneObjHolder* originalArg,
                                        const void* skipState) {
     if (rs::isTriggerUiDecide(originalArg))
         return true;
-    if (!isPreCapOpening(skipState))
+    if (!isFastStoryCinematic(skipState))
         return false;
     auto* window = loadField<al::WindowConfirm*>(skipState, 0x20);
     if (!window)
