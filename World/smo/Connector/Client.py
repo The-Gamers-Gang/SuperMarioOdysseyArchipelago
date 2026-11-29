@@ -8,13 +8,13 @@ from NetUtils import encode, NetworkPlayer, NetworkItem, JSONtoTextParser, JSONM
 from MultiServer import Endpoint
 from CommonClient import get_base_parser, gui_enabled, logger, CommonContext, ClientCommandProcessor
 from typing import List, Any
-from .Packets import PacketHeader, PacketType, Packet, ItemType
+from .Packets import PacketType, Packet, ItemType
+from .Transport import read_game_packet, take_sendable_packets
 
 from .Data import inverse_shop_items, shop_items, get_item_type, worlds, world_alias, valid_warps, inverse_worlds, \
     multi_moon_locations, world_prefixes
 from .Player import SMOPlayer
 
-import traceback
 
 message_types = [
     "ItemSend",
@@ -510,14 +510,14 @@ async def proxy_chat(ctx : SMOContext):
 
 
 async def handle_proxy(reader : asyncio.StreamReader, writer : asyncio.StreamWriter, ctx : SMOContext) -> None:
-    data : bytearray
-    packet : Packet
-    ctx.endpoint = Endpoint(writer.transport.get_extra_info("socket"))
+    endpoint = Endpoint(writer.transport.get_extra_info("socket"))
+    ctx.endpoint = endpoint
     ctx.awaiting_connection = True
     try:
-        while True:
-            data : bytearray = bytearray(await reader.read(PacketHeader.SIZE))
-            packet = Packet(guid=ctx.proxy_guid, header_bytes=data)
+        while ctx.endpoint is endpoint:
+            packet = await read_game_packet(reader)
+            if packet is None or ctx.endpoint is not endpoint:
+                break
             if len(ctx.proxy_guid) == 0:
                 if len(packet.header.guid) != 0:
                     ctx.proxy_guid = packet.header.guid
@@ -525,10 +525,6 @@ async def handle_proxy(reader : asyncio.StreamReader, writer : asyncio.StreamWri
                         for queued_packet in ctx.proxy_msgs:
                             if queued_packet.header.guid == "None":
                                 queued_packet.header.guid = ctx.proxy_guid
-
-            packet_size : int = packet.header.packet_size.value
-            data = bytearray(await reader.read(packet_size))
-            packet.deserialize(data)
 
             if packet.header.packet_type != PacketType.Unknown:
                 ctx.disconnect_timer = 30
@@ -610,47 +606,36 @@ async def handle_proxy(reader : asyncio.StreamReader, writer : asyncio.StreamWri
                     if ctx.death_link_enabled:
                         await ctx.send_death()
 
-            if len(ctx.proxy_msgs) > 0 and ctx.game_connected:
-                # num_bytes = 0
-                # packets = 0
-                # for i in ctx.proxy_msgs:
-                #     num_bytes += 20
-                #     num_bytes += i.packet.SIZE
-                #     if num_bytes < 4096:
-                #         packets += 1
-
-
-                #print(num_bytes)
-                #print(packets)
-                packet_send_offset : int = 0
-                for i in range(len(ctx.proxy_msgs)):
-                    if ctx.proxy_msgs[0].header.packet_type == PacketType.Check and ctx.player_data.current_home_stage == "":
-                        packet_send_offset += 1
-                        #print("Skipping packet cannot be sent now")
-                        continue
-                    response : Packet = ctx.proxy_msgs.pop(packet_send_offset)
-                    b = response.serialize()
-                    # if response.header.packet_type == PacketType.ShineColor:
-                    #     print("This one", b[20:])
-                    writer.write(b)
+            if ctx.game_connected:
+                batch = take_sendable_packets(ctx.proxy_msgs, bool(ctx.player_data.current_home_stage))
+                while ctx.endpoint is endpoint:
+                    response = next(batch, None)
+                    if response is None:
+                        break
+                    writer.write(response.serialize())
                     await writer.drain()
                     if response.header.packet_type == PacketType.Connect:
                         await asyncio.sleep(5.0)
 
-
-                    # for message in ctx.proxy_msgs:
-                    #     print(message.header.packet_type)
-                #await asyncio.sleep(0.25)
-
             if not ctx.game_connected and not ctx.awaiting_connection:
                 break
-    except Exception as e:
-        print("Connection Error ", e)
-        traceback.print_exc()
-        ctx.player_data.item_index = 0
-        ctx.player_data.current_home_stage = ""
-        ctx.awaiting_connection = True
+    except (asyncio.IncompleteReadError, ConnectionError) as exc:
+        logger.debug("Odyssey transport disconnected: %s", exc)
+    except Exception:
+        logger.exception("Odyssey transport error")
+    finally:
+        # An old socket finishing its close must not reset a newer session.
+        if ctx.endpoint is endpoint:
+            ctx.endpoint = None
+            ctx.game_connected = False
+            ctx.player_data.item_index = 0
+            ctx.player_data.current_home_stage = ""
+            ctx.awaiting_connection = True
         writer.close()
+        try:
+            await writer.wait_closed()
+        except ConnectionError:
+            pass
 
 
 async def comm_loop(ctx : SMOContext):
