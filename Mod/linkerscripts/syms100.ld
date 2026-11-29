@@ -15,3 +15,12 @@ _ZN2al13WindowConfirm5tryUpEv = 0x99B870 - 0x2C63000;
 
 _ZN2rs20getDemoSkipRequesterEPKN2al5SceneE = 0x551680 - 0x2C63000;
 HIDDEN(fastStoryMeetCappySkipThunk = 0x3A9150 - 0x2C63000);
+
+/* Fast Story dialogue-only native helpers, game 1.0.0. */
+HIDDEN(fastDialogueAtStep = 0x959C24 - 0x2C63000);
+HIDDEN(fastDialogueChoiceIsActive = 0x1E0F10 - 0x2C63000);
+HIDDEN(fastDialogueTextIsFinished = 0x8B12B8 - 0x2C63000);
+HIDDEN(fastDialogueIconIsWaiting = 0x1EA7F0 - 0x2C63000);
+HIDDEN(fastDialogueIconIsDecided = 0x1EA7E4 - 0x2C63000);
+HIDDEN(fastDialogueSetNerve = 0x959AF4 - 0x2C63000);
+HIDDEN(fastDialogueIconDecideNerve = 0x1CC60A8 - 0x2C63000);

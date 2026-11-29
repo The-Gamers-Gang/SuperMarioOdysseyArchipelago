@@ -4,9 +4,9 @@ The optional 1.0.0 emulator build skips the named **DemoOpeningStage**
 cinematic (Mario and Bowser above Peach's Castle), using the game's own skip
 guide and confirmation. It also proposes a native skip for Cappy’s first conversation,
 pending runtime QA. It does not bypass playable Cap/Cappy initialization,
-the Cap wire, kingdom transitions, story moons, boss intros, or shop dialogue
-or purchases. There is no APWorld, seed, connector protocol, or save-format
-option. The ordinary build is unchanged at all six input call sites.
+the Cap wire, kingdom transitions, story moons, boss intros, or purchases.
+Shared NPC and shop greeting behavior is documented in [Fast Dialogue](fast-dialogue.md). There is no APWorld, seed, connector protocol, or save-format
+option. The ordinary build is unchanged at all optional input call sites.
 
 Opt-in emulator build:
 
@@ -59,8 +59,7 @@ In-game QA still needs to check that Cappy joins
 normally, capture and controls work, and the first wire enters the seed's
 selected kingdom. Verify a genuine check reaches Archipelago there.
 
-For later scenes, audit the exact native event and its skip/close path before
-adding it. Prioritize repeat shop greetings and natively skippable story and
-boss intros. Keep transaction prompts, choices, rewards, item receipts,
+For later bespoke scenes, audit the exact native event and its skip/close path before
+adding it. Prioritize natively skippable story and boss intros. Keep transaction prompts, choices, rewards, item receipts,
 mandatory progression, and unrecognized events manual. No global advance or
 confirm injection. This is not part of the route/globe patch.

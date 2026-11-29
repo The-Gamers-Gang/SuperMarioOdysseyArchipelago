@@ -9,3 +9,13 @@
 4EFA48 BL fastStoryCapGuideShim
 4EFAE8 BL fastStoryCapTriggerShim
 4EFE28 BL fastStoryCapDecideShim
+
+// NPC-only text reveal and paged advance; these are not selection inputs.
+20DF2C BL fastStoryTalkRevealAbi
+20E0A8 BL fastStoryTalkAdvanceAbi
+
+// Crazy Cap ordinary + new-item greetings only, not transactions or receipts.
+317A60 BL fastStoryShopRevealAbi
+317DDC BL fastStoryShopRevealAbi
+317B40 BL fastStoryShopGreetingDoneAbi
+317EA4 BL fastStoryShopGreetingDoneAbi
