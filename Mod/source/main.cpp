@@ -671,7 +671,9 @@ void onGrandShineStageChange(GameDataHolderWriter holder, ChangeStageInfo const*
     Client::sendStage(holder, stageInfo);
 }
 
-void onStageChange(GameDataFile *file,const ChangeStageInfo* stageInfo, int param2)
+// Vanilla stage handling; routed changes call this directly to avoid
+// interpreting a synthetic stage as another native departure.
+static void applyStageChange(GameDataFile* file, const ChangeStageInfo* stageInfo, int param2)
 {
     if (file && stageInfo && EarlyKingdomRoute::isSkippedShortHome(
             Client::getShortKingdomRoute(), file->mCurWorldID, stageInfo->changeStageName.cstr())) {
@@ -706,8 +708,66 @@ void onStageChange(GameDataFile *file,const ChangeStageInfo* stageInfo, int para
     
 }
 
-// Rewrite only recognized story departures. Leave doors, shops and ordinary
-// globe/revisit travel on the existing stage-change hook.
+static bool tryRouteStageChange(GameDataFile* file, const ChangeStageInfo* stageInfo,
+                                int param2, int dest, const char* stage, const char* path)
+{
+    if (!stage || !file->mGameDataHolder) return false;
+    const char* nativeTarget = stageInfo->changeStageName.cstr();
+
+    GameDataHolderAccessor accessor;
+    accessor.mData = file->mGameDataHolder;
+    const bool unlocked = GameDataFunction::isUnlockedWorld(accessor, dest);
+    // Preserve native travel metadata when the target is already unlocked.
+    if (unlocked && EarlyKingdomRoute::is(nativeTarget, stage)) return false;
+    GameDataHolderWriter writer;
+    writer.mData = file->mGameDataHolder;
+    if (!unlocked) GameDataFunction::unlockWorld(writer, dest);
+    const int savedScenario = unlocked ? Client::getScenario(dest) : 1;
+    const int scenario = savedScenario > 0 ? savedScenario : 1;
+    Client::setScenario(dest, scenario);
+
+    ChangeStageInfo routed(file->mGameDataHolder, "", stage, false, scenario,
+                           static_cast<ChangeStageInfo::SubScenarioType>(0));
+    Logger::log("Kingdom route [%s]: world %d (%s) -> %s scenario %d\n",
+                path, file->mCurWorldID, nativeTarget, stage, scenario);
+    applyStageChange(file, &routed, param2);
+    return true;
+}
+
+static void logCapDeparture(const char* path, const char* currentStage, int scenario,
+                            const char* nativeTarget, bool isReturn,
+                            const EarlyKingdomRoute::ShortOrder& route)
+{
+    Logger::log("Cap departure [%s]: %s scenario %d -> %s return=%d short count=%d first=%d\n",
+                path, currentStage, scenario, nativeTarget, isReturn,
+                static_cast<int>(route.count),
+                EarlyKingdomRoute::validShort(route) ? route.ids[0] : -1);
+}
+
+void onStageChange(GameDataFile* file, const ChangeStageInfo* stageInfo, int param2)
+{
+    if (!file || !stageInfo) return;
+    const auto route = Client::getShortKingdomRoute();
+    const char* target = stageInfo->changeStageName.cstr();
+
+    if (file->mGameDataHolder && file->mCurWorldID == EarlyKingdomRoute::Cap
+            && EarlyKingdomRoute::is(target, EarlyKingdomRoute::home(EarlyKingdomRoute::Cascade))) {
+        GameDataHolderAccessor accessor;
+        accessor.mData = file->mGameDataHolder;
+        const char* source = GameDataFunction::getCurrentStageName(accessor);
+        const int scenario = file->getScenarioNo();
+        logCapDeparture("stage", source ? source : "(null)", scenario,
+                        target, stageInfo->isReturn, route);
+        const int destination = EarlyKingdomRoute::capOpeningShortDeparture(
+            route, file->mCurWorldID, source, scenario, target, stageInfo->isReturn);
+        if (tryRouteStageChange(file, stageInfo, param2, destination,
+                                EarlyKingdomRoute::shortHome(destination), "cap-opening-stage"))
+            return;
+    }
+    applyStageChange(file, stageInfo, param2);
+}
+
+// The native Odyssey demo departure still handles subsequent route steps.
 void onDepartureStageChange(GameDataFile* file, const ChangeStageInfo* stageInfo, int param2)
 {
     if (!file || !stageInfo) return;
@@ -717,35 +777,19 @@ void onDepartureStageChange(GameDataFile* file, const ChangeStageInfo* stageInfo
     }
     const char* nativeTarget = stageInfo->changeStageName.cstr();
     const auto shortRoute = Client::getShortKingdomRoute();
+    if (file->mCurWorldID == EarlyKingdomRoute::Cap) {
+        GameDataHolderAccessor accessor;
+        accessor.mData = file->mGameDataHolder;
+        const char* source = GameDataFunction::getCurrentStageName(accessor);
+        logCapDeparture("demo", source ? source : "(null)", file->getScenarioNo(),
+                        nativeTarget, stageInfo->isReturn, shortRoute);
+    }
     const bool shortened = EarlyKingdomRoute::validShort(shortRoute);
     const int dest = shortened ? EarlyKingdomRoute::nextShort(shortRoute, file->mCurWorldID, nativeTarget)
                                : EarlyKingdomRoute::next(Client::getEarlyKingdomOrder(), file->mCurWorldID, nativeTarget);
     const char* stage = shortened ? EarlyKingdomRoute::shortHome(dest) : EarlyKingdomRoute::home(dest);
-    if (!stage) {
-        onStageChange(file, stageInfo, param2);
-        return;
-    }
-
-    GameDataHolderAccessor accessor;
-    accessor.mData = file->mGameDataHolder;
-    const bool unlocked = GameDataFunction::isUnlockedWorld(accessor, dest);
-    // Preserve native travel metadata when the target is already unlocked.
-    if (unlocked && EarlyKingdomRoute::is(nativeTarget, stage)) {
-        onStageChange(file, stageInfo, param2);
-        return;
-    }
-    GameDataHolderWriter writer;
-    writer.mData = file->mGameDataHolder;
-    if (!unlocked) GameDataFunction::unlockWorld(writer, dest);
-    const int savedScenario = unlocked ? Client::getScenario(dest) : 1;
-    const int scenario = savedScenario > 0 ? savedScenario : 1;
-    Client::setScenario(dest, scenario);
-
-    ChangeStageInfo routed(file->mGameDataHolder, "", stage, false, scenario,
-                          static_cast<ChangeStageInfo::SubScenarioType>(0));
-    Logger::log("Early kingdom order: depart world %d (%s) -> %s scenario %d\n",
-                file->mCurWorldID, nativeTarget, stage, scenario);
-    onStageChange(file, &routed, param2);
+    if (!tryRouteStageChange(file, stageInfo, param2, dest, stage, "demo"))
+        applyStageChange(file, stageInfo, param2);
 }
 
 void setShineLabel(al::IUseLayout* layout, const char* elementLabel)
