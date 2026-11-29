@@ -181,8 +181,14 @@ public:
     static void subCoin(GameDataHolderWriter, int value);
 
     static bool isUnlockedWorld(GameDataHolderAccessor, int);
+    static bool isAlreadyGoWorld(GameDataHolderAccessor, int);
 
     static bool isUnlockedNextWorld(GameDataHolderAccessor);
+
+    static int getUnlockWorldNumForWorldMap(const al::Scene*);
+    static int getUnlockWorldIdForWorldMap(const al::Scene*, int);
+    static int calcNextLockedWorldNumForWorldMap(const al::Scene*);
+    static int calcNextLockedWorldIdForWorldMap(const al::Scene*, int);
 
     static bool isUnlockedAllWorld(GameDataHolderAccessor);
 

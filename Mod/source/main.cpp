@@ -17,6 +17,7 @@
 #include "heap/seadHeap.h"
 #include "math/seadVector.h"
 #include "server/Client.hpp"
+#include "server/ShortGlobeTravel.hpp"
 #include "puppets/PuppetInfo.h"
 #include "actors/PuppetActor.h"
 #include "al/LiveActor/LiveActor.h"
@@ -784,6 +785,18 @@ void onDepartureStageChange(GameDataFile* file, const ChangeStageInfo* stageInfo
         logCapDeparture("demo", source ? source : "(null)", file->getScenarioNo(),
                         nativeTarget, stageInfo->isReturn, shortRoute);
     }
+    const int selected = explicitShortGlobeDestination(file, nativeTarget);
+    if (selected >= 0) {
+        Logger::log("Short globe explicit departure: world %d -> %s\n",
+                    file->mCurWorldID, nativeTarget);
+        // Revisited worlds retain the native metadata. A new selected world
+        // may not have been unlocked by vanilla order: unlock that same world,
+        // not the route rewrite's alternative, with the normal route helper.
+        if (!tryRouteStageChange(file, stageInfo, param2, selected,
+                                 EarlyKingdomRoute::shortHome(selected), "globe-explicit"))
+            applyStageChange(file, stageInfo, param2);
+        return;
+    }
     const bool shortened = EarlyKingdomRoute::validShort(shortRoute);
     const int dest = shortened ? EarlyKingdomRoute::nextShort(shortRoute, file->mCurWorldID, nativeTarget)
                                : EarlyKingdomRoute::next(Client::getEarlyKingdomOrder(), file->mCurWorldID, nativeTarget);
@@ -925,6 +938,7 @@ bool skipHackCutscene(DemoStateHackFirst* thisPtr, IUsePlayerHack** param_1, al:
 }
 
 void stageInitHook(al::ActorInitInfo *info, StageScene *curScene, al::PlacementInfo const *placement, al::LayoutInitInfo const *lytInfo, al::ActorFactory const *factory, al::SceneMsgCtrl *sceneMsgCtrl, al::GameDataHolderBase *dataHolder) {
+    clearPendingShortGlobeSelection();
 
     al::initActorInitInfo(info, curScene, placement, lytInfo, factory, sceneMsgCtrl,
                           dataHolder);
