@@ -44,4 +44,20 @@ int main() {
     assert(!validShort(ShortOrder{{Sand, Sand}, 2}));
     assert(!validShort(ShortOrder{{Cloud}, 1}));
     assert(!validShort(ShortOrder{{Sand}, 10}));
+    // Isolated OdysseyQA: Cascade is selected but should be visited second.
+    const ShortOrder odysseyQA{{Snow, Cascade, Seaside, Metro}, 4};
+    const char* capHome = "CapWorldHomeStage";
+    const char* waterfall = home(Cascade);
+    assert(capOpeningShortDeparture(odysseyQA, Cap, capHome, 0, waterfall, false) == Snow);
+    assert(capOpeningShortDeparture(odysseyQA, Cap, capHome, 1, waterfall, false) == Snow);
+    assert(capOpeningShortDeparture(odysseyQA, Cap, capHome, 2, waterfall, false) == -1);
+    assert(capOpeningShortDeparture(odysseyQA, Cap, capHome, -1, waterfall, false) == -1);
+    assert(capOpeningShortDeparture(odysseyQA, Cap, capHome, 1, waterfall, true) == -1);
+    assert(capOpeningShortDeparture(odysseyQA, Cap, "CapWorldTowerStage", 1, waterfall, false) == -1);
+    assert(capOpeningShortDeparture(odysseyQA, Cap, nullptr, 1, waterfall, false) == -1);
+    assert(capOpeningShortDeparture(odysseyQA, Cap, capHome, 1, "ShopStage", false) == -1);
+    assert(capOpeningShortDeparture(odysseyQA, Cap, capHome, 1, shortHome(Snow), false) == -1);
+    assert(capOpeningShortDeparture(odysseyQA, Wooded, capHome, 1, waterfall, false) == -1);
+    assert(capOpeningShortDeparture(ShortOrder{}, Cap, capHome, 1, waterfall, false) == -1);
+    assert(capOpeningShortDeparture(ShortOrder{{Cascade, Snow}, 2}, Cap, capHome, 1, waterfall, false) == -1);
 }

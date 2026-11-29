@@ -3362,6 +3362,12 @@ void Client::updateSlotData(SlotData* packet) {
     }
     sInstance->shortKingdomRoute = EarlyKingdomRoute::validShort(shortRoute) ? shortRoute : EarlyKingdomRoute::ShortOrder{};
     sInstance->earlyKingdomOrder = EarlyKingdomRoute::valid(order) ? order : EarlyKingdomRoute::Order{};
+    if (extra) {
+        const auto& activeRoute = sInstance->shortKingdomRoute;
+        Logger::log("Kingdom route SlotData: extra=%d marker=%u accepted count=%d first=%d\n",
+                    extra, static_cast<unsigned>(suffix[0]), static_cast<int>(activeRoute.count),
+                    activeRoute.count ? activeRoute.ids[0] : -1);
+    }
     sInstance->worldPayCounts[1] = packet->cascade;
     sInstance->worldPayCounts[2] = packet->sand;
     sInstance->worldPayCounts[3] = packet->wooded;

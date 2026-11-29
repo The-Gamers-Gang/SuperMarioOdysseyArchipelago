@@ -108,4 +108,16 @@ inline int nextShort(const ShortOrder& route, int from, const char* nativeTarget
         if (route.ids[i] == from) return i + 1 < route.count ? route.ids[i + 1] : Bowser;
     return -1;
 }
+// The generic stage-change hook is shared by doors and revisits. Only the
+// opening Cap home -> Cascade home transition can be routed through it.
+inline int capOpeningShortDeparture(const ShortOrder& route, int sourceWorld,
+                                    const char* sourceStage, int sourceScenario,
+                                    const char* targetStage, bool isReturn) {
+    if (sourceWorld != Cap || !is(sourceStage, "CapWorldHomeStage")
+            || (sourceScenario != 0 && sourceScenario != 1) || isReturn)
+        return -1;
+    const int destination = nextShort(route, sourceWorld, targetStage);
+    // Cascade-first routes should retain the native wire arrival metadata.
+    return destination == Cascade ? -1 : destination;
+}
 } // namespace EarlyKingdomRoute
