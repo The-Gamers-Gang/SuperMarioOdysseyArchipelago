@@ -222,6 +222,11 @@ class SMOWorld(World):
             if self.options.counts.value or self.options.capture_sanity.value:
                 raise ValueError("Early kingdom shuffle does not yet support randomized moon counts or captures.")
             self.early_kingdom_order = roll_order(self.random)
+        if self.options.capture_sanity.value:
+            # Frog is needed in Cap before Mario can take the first wire.
+            inventory = self.options.start_inventory.value
+            if not inventory.get("Frog"):
+                inventory["Frog"] = 1
         # self.multiworld.early_items[self.player]["Cascade Multi-Moon"] = 1
         # self.multiworld.early_items[self.player]["Cascade Story Moon"] = 1
         # self.multiworld.early_items[self.player]["Cascade Power Moon"] = self.moon_counts["cascade"]-4

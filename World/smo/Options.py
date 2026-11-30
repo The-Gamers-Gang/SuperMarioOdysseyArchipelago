@@ -71,7 +71,7 @@ class RandomizeMoonCount(Choice):
     default = 0
 
 class CaptureSanity(Toggle):
-    """Randomizes Captures.
+    """Randomizes captures. Frog starts unlocked for the Cap Kingdom intro.
     Warning this is an experimental feature!
     NOT ALL Captures have logic, use at YOU OWN RISK!
     Logic for post game is still missing.
