@@ -1315,33 +1315,18 @@ int Client::getScenario(int worldID)
     return sInstance->worldScenarios[worldID];
 }
 
-void Client::sendCorrectScenario(const ChangeStageInfo* stageInfo)
+bool Client::sendCorrectScenario(const ChangeStageInfo* stageInfo)
 {
     if (!sInstance) {
         Logger::log("Static Instance is Null!\n");
-        return;
+        return false;
     }
 
     GameDataHolderAccessor accessor(sInstance->mCurStageScene);
-    // try changing isReturn (param_4)
-    /*if (stageInfo->isReturn)
-    {
-        setMessage(1, "isReturn: True");
-        
-    } else {
-        setMessage(1, "isReturn: False");
-    }
-    sead::FixedSafeString<40> str;
-    str = "";
-    str.append("subScenario type: ");
-    str.append(static_cast<char>(48 + static_cast<unsigned int>(stageInfo->subType)));
-    setMessage(2, str.cstr());*/
-    ChangeStageInfo info(accessor.mData, stageInfo->changeStageId.cstr(),
-                         stageInfo->changeStageName.cstr(),
-                         false,
-                         getScenario(stageInfo->changeStageName.cstr()),
-                         static_cast<ChangeStageInfo::SubScenarioType>(0));
-    GameDataFunction::tryChangeNextStage(accessor, &info);
+    const char* stage = stageInfo->changeStageName.cstr();
+    ChangeStageInfo info(accessor.mData, stageInfo->changeStageId.cstr(), stage,
+                         false, getScenario(stage), static_cast<ChangeStageInfo::SubScenarioType>(0));
+    return GameDataFunction::tryChangeNextStage(accessor, &info);
 }
 
 void Client::setCheckIndex(int index)

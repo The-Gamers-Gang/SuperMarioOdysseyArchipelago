@@ -1,5 +1,6 @@
 #include "main.hpp"
 #include <cmath>
+#include <cstddef>
 #include <math.h>
 #include "al/execute/ExecuteOrder.h"
 #include "al/execute/ExecuteTable.h"
@@ -467,29 +468,12 @@ bool isGotShineRedirect(const Shine* curShine)
 
 bool isGotShineByHintIdx(GameDataHolderAccessor accessor, int worldId, int hintIdx)
 {
-    if (accessor.mData->mGameDataFile) {
-        GameDataFile::HintInfo* curHintInfo =
-            accessor.mData->mGameDataFile->findShineByHintIdx(worldId, hintIdx);
-        sead::FixedSafeString<60> str;
-        str = "";
-        str.append("World Id: ");
-        str.append(intToCstr(worldId));
-        str.append(" shineIdx: ");
-        str.append(intToCstr(hintIdx));
-        str.append(" Uid: ");
-        str.append(intToCstr(curHintInfo->mUniqueID));
-        str.append(" UnkBool: ");
-        str.append(intToCstr(curHintInfo->unkBool1));
-        str.append(" ???: ");
-        str.append(intToCstr(curHintInfo->unkInt));
-        str.append(" ???: ");
-        str.append(intToCstr(curHintInfo->unkInt2));
-        //Client::setMessage(1, str.cstr());
-        if (curHintInfo) {
-            return Client::hasShine(curHintInfo->mUniqueID);
-        }
-    }
-    return false;
+    const auto* holder = accessor.mData;
+    auto* file = holder ? holder->mGameDataFile : nullptr;
+    if (!file || !file->mShineHintList || worldId < 0 || hintIdx < 0)
+        return false;
+    const auto* hint = file->findShineByHintIdx(worldId, hintIdx);
+    return hint && Client::hasShine(hint->mUniqueID);
 }
 
 void sendShinePacket(GameDataHolderAccessor thisPtr, Shine* curShine) {
@@ -622,49 +606,49 @@ void sendCollectPacket(GameDataHolderAccessor thisPtr, al::PlacementId* placemen
     // Add flag in client to determine when option is disabled and pass regularly to GameDataFunction
 }
 
-int getUnlockShineNum(GameDataHolder* thisPtr, bool* unkBool, int worldId)
+// These stock 1.0.0 lookups determine whether a requirement uses total moons.
+extern "C" int nativeFindUnlockShineNum(const GameDataHolder*, bool*, int);
+extern "C" int nativeFindCurrentUnlockShineNum(const GameDataFile*, bool*);
+extern "C" bool nativeIsWorldUnlocked(const GameDataFile*, int);
+
+static int getApUnlockShineNum(int worldId)
 {
-    if (worldId < 1 || worldId > 16)
-    {
-        worldId = 0;
-    }
-    //*unkBool = thisPtr->mGameDataFile->mGameProgressData->isUnlockWorld(worldId);
-    //if (*unkBool) {
-    return Client::getWorldUnlockCount(worldId);
-    //}
-    //return -1;
+    return Client::getWorldUnlockCount(worldId >= 0 && worldId <= 16 ? worldId : 0);
 }
 
-int getUnlockShineNumByAccessor(bool* unkBool, GameDataHolderAccessor accessor)
+int getUnlockShineNum(GameDataHolder* holder, bool* countTotal, int worldId)
 {
-    int worldId = accessor.mData->mGameDataFile->mCurWorldID;
-    if (worldId < 1 || worldId > 16)
-    {
-        worldId = 0;
-    }
-    //*unkBool = GameDataFunction::isUnlockedWorld(accessor, worldId);
-    //if (*unkBool) {
-        return Client::getWorldUnlockCount(worldId);
-    //}
-    return -1;
+    nativeFindUnlockShineNum(holder, countTotal, worldId);
+    return getApUnlockShineNum(worldId);
 }
 
-int getUnlockShineNumByGameDataFile(GameDataFile* file, bool* unkBool)
+int getUnlockShineNumByGameDataFile(GameDataFile* file, bool* countTotal)
 {
-    int worldId = file->mCurWorldID;
-    if (worldId < 1 || worldId > 16) {
-        worldId = 0;
-    }
-    //*unkBool = file->mGameProgressData->isUnlockWorld(worldId);
-    //if (*unkBool) {
-    return Client::getWorldUnlockCount(worldId);
-    //}
-    //return -1;
+    bool useTotal = false;
+    const int nativeQuota = nativeFindCurrentUnlockShineNum(file, &useTotal);
+    if (countTotal)
+        *countTotal = useTotal;
+
+    if (!useTotal)
+        return getApUnlockShineNum(file->mCurWorldID);
+
+    // The stock postgame lookup selects the first locked special kingdom.
+    const int dark = GameDataFunction::getWorldIndexSpecial1();
+    const int target = nativeIsWorldUnlocked(file, dark)
+        ? GameDataFunction::getWorldIndexSpecial2() : dark;
+    const int apQuota = getApUnlockShineNum(target);
+    // The AP quotas are zero or unset before the room sends slot data.
+    return apQuota > 0 ? apQuota : nativeQuota;
 }
 
-int getUnlockShineNumByWorldId(bool* unkBool, GameDataHolder* thisPtr, int worldId)
+int getUnlockShineNumByAccessor(bool* countTotal, GameDataHolderAccessor accessor)
 {
-    return getUnlockShineNum(thisPtr, unkBool, worldId);
+    return getUnlockShineNumByGameDataFile(accessor.mData->mGameDataFile, countTotal);
+}
+
+int getUnlockShineNumByWorldId(bool* countTotal, GameDataHolder* holder, int worldId)
+{
+    return getUnlockShineNum(holder, countTotal, worldId);
 }
 
 void onGrandShineStageChange(GameDataHolderWriter holder, ChangeStageInfo const* stageInfo) 
@@ -672,41 +656,24 @@ void onGrandShineStageChange(GameDataHolderWriter holder, ChangeStageInfo const*
     Client::sendStage(holder, stageInfo);
 }
 
-// Vanilla stage handling; routed changes call this directly to avoid
-// interpreting a synthetic stage as another native departure.
-static void applyStageChange(GameDataFile* file, const ChangeStageInfo* stageInfo, int param2)
+static bool applyStageChange(GameDataFile* file, const ChangeStageInfo* stageInfo, int raceType)
 {
-    if (file && stageInfo && EarlyKingdomRoute::isSkippedShortHome(
+    if (EarlyKingdomRoute::isSkippedShortHome(
             Client::getShortKingdomRoute(), file->mCurWorldID, stageInfo->changeStageName.cstr())) {
         Logger::log("Short kingdom route: ignored travel to an omitted kingdom (%s)\n",
                     stageInfo->changeStageName.cstr());
-        return;
+        return false;
     }
 
-    //Client::setMessage(1, stageInfo->changeStageId.cstr());
-    // Add Wooded shop moon warp
-    if (!(al::isEqualString(stageInfo->changeStageId.cstr(), "obj846") ||
-        al::isEqualString(stageInfo->changeStageId.cstr(), "obj1084"))) {
-        if (isPartOf(stageInfo->changeStageName.cstr(), "WorldHomeStage")) {
-            if (Client::setScenario(stageInfo->changeStageName.cstr(), stageInfo->scenarioNo)) {
-                //Client::setMessage(2, "attempting send to correct scenario");
-                Client::sendCorrectScenario(stageInfo);
+    // Cap and Cascade shop moons keep their original scenario.
+    const char* entrance = stageInfo->changeStageId.cstr();
+    const char* stage = stageInfo->changeStageName.cstr();
+    if (!al::isEqualString(entrance, "obj846") && !al::isEqualString(entrance, "obj1084")
+            && isPartOf(stage, "WorldHomeStage") && Client::setScenario(stage, stageInfo->scenarioNo))
+        return Client::sendCorrectScenario(stageInfo);
 
-            } else {
-                //Client::setMessage(2, "setScenario false");
-                file->changeNextStage(stageInfo, param2);
-            }
-        } else {
-            // Non world transitions
-            //Client::setMessage(2, "non world transition");
-            file->changeNextStage(stageInfo, param2);
-        }
-    } else {
-        // Catch cap and cascade shop moons
-        //Client::setMessage(2, "Shop moon stageID caught");
-        file->changeNextStage(stageInfo, param2);
-    }
-    
+    file->changeNextStage(stageInfo, raceType);
+    return true;
 }
 
 static bool tryRouteStageChange(GameDataFile* file, const ChangeStageInfo* stageInfo,
@@ -731,7 +698,7 @@ static bool tryRouteStageChange(GameDataFile* file, const ChangeStageInfo* stage
                            static_cast<ChangeStageInfo::SubScenarioType>(0));
     Logger::log("Kingdom route [%s]: world %d (%s) -> %s scenario %d\n",
                 path, file->mCurWorldID, nativeTarget, stage, scenario);
-    applyStageChange(file, &routed, param2);
+    file->changeNextStage(&routed, param2);
     return true;
 }
 
@@ -745,9 +712,9 @@ static void logCapDeparture(const char* path, const char* currentStage, int scen
                 EarlyKingdomRoute::validShort(route) ? route.ids[0] : -1);
 }
 
-void onStageChange(GameDataFile* file, const ChangeStageInfo* stageInfo, int param2)
+static bool onStageChange(GameDataFile* file, const ChangeStageInfo* stageInfo, int raceType)
 {
-    if (!file || !stageInfo) return;
+    if (!file || !stageInfo) return false;
     const auto route = Client::getShortKingdomRoute();
     const char* target = stageInfo->changeStageName.cstr();
 
@@ -761,20 +728,38 @@ void onStageChange(GameDataFile* file, const ChangeStageInfo* stageInfo, int par
                         target, stageInfo->isReturn, route);
         const int destination = EarlyKingdomRoute::capOpeningShortDeparture(
             route, file->mCurWorldID, source, scenario, target, stageInfo->isReturn);
-        if (tryRouteStageChange(file, stageInfo, param2, destination,
+        if (tryRouteStageChange(file, stageInfo, raceType, destination,
                                 EarlyKingdomRoute::shortHome(destination), "cap-opening-stage"))
-            return;
+            return true;
     }
-    applyStageChange(file, stageInfo, param2);
+    return applyStageChange(file, stageInfo, raceType);
+}
+
+extern "C" void nativeResetLocationName(GameDataHolder* holder);
+
+// The patched callers consume an integer result in w0. Already pending
+// requests retain the stock tryChangeNextStage wrappers' success result.
+int tryScheduleStageChange(GameDataHolder* holder, const ChangeStageInfo* stageInfo, int raceType)
+{
+    static_assert(offsetof(GameDataHolder, mGameDataFile) == 0x20);
+    static_assert(offsetof(GameDataHolder, mChangeStageRelated) == 0x49);
+    if (holder->mChangeStageRelated)
+        return 1;
+    if (!onStageChange(holder->mGameDataFile, stageInfo, raceType))
+        return 0;
+
+    holder->mChangeStageRelated = true;
+    nativeResetLocationName(holder);
+    return 1;
 }
 
 // The native Odyssey demo departure still handles subsequent route steps.
-void onDepartureStageChange(GameDataFile* file, const ChangeStageInfo* stageInfo, int param2)
+int onDepartureStageChange(GameDataFile* file, const ChangeStageInfo* stageInfo, int raceType)
 {
-    if (!file || !stageInfo) return;
+    if (!file || !stageInfo) return 0;
     if (!file->mGameDataHolder) {
-        file->changeNextStage(stageInfo, param2);
-        return;
+        file->changeNextStage(stageInfo, raceType);
+        return 1;
     }
     const char* nativeTarget = stageInfo->changeStageName.cstr();
     const auto shortRoute = Client::getShortKingdomRoute();
@@ -790,19 +775,17 @@ void onDepartureStageChange(GameDataFile* file, const ChangeStageInfo* stageInfo
         Logger::log("Short globe explicit departure: world %d -> %s\n",
                     file->mCurWorldID, nativeTarget);
         // Revisited worlds retain the native metadata. A new selected world
-        // may not have been unlocked by vanilla order: unlock that same world,
-        // not the route rewrite's alternative, with the normal route helper.
-        if (!tryRouteStageChange(file, stageInfo, param2, selected,
-                                 EarlyKingdomRoute::shortHome(selected), "globe-explicit"))
-            applyStageChange(file, stageInfo, param2);
-        return;
+        // may not have been unlocked by vanilla order: unlock that same world.
+        return tryRouteStageChange(file, stageInfo, raceType, selected,
+                                   EarlyKingdomRoute::shortHome(selected), "globe-explicit")
+            || applyStageChange(file, stageInfo, raceType);
     }
     const bool shortened = EarlyKingdomRoute::validShort(shortRoute);
     const int dest = shortened ? EarlyKingdomRoute::nextShort(shortRoute, file->mCurWorldID, nativeTarget)
                                : EarlyKingdomRoute::next(Client::getEarlyKingdomOrder(), file->mCurWorldID, nativeTarget);
     const char* stage = shortened ? EarlyKingdomRoute::shortHome(dest) : EarlyKingdomRoute::home(dest);
-    if (!tryRouteStageChange(file, stageInfo, param2, dest, stage, "demo"))
-        applyStageChange(file, stageInfo, param2);
+    return tryRouteStageChange(file, stageInfo, raceType, dest, stage, "demo")
+        || applyStageChange(file, stageInfo, raceType);
 }
 
 void setShineLabel(al::IUseLayout* layout, const char* elementLabel)

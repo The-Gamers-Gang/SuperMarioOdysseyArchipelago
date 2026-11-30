@@ -28,3 +28,9 @@ HIDDEN(fastDialogueIconDecideNerve = 0x1CC60A8 - 0x2C63000);
 /* Stock 1.0.0 world-map decision and synchronous rocket warp. */
 HIDDEN(nativeGlobeDecide = 0x312234 - 0x2C63000);
 HIDDEN(nativeGlobeDemoWarp = 0x527B10 - 0x2C63000);
+
+/* Stock 1.0.0 stage transition and moon quota helpers. */
+HIDDEN(nativeResetLocationName = 0x52F738 - 0x2C63000);
+HIDDEN(nativeFindUnlockShineNum = 0x5304BC - 0x2C63000);
+HIDDEN(nativeFindCurrentUnlockShineNum = 0x5262D4 - 0x2C63000);
+HIDDEN(nativeIsWorldUnlocked = 0x51C768 - 0x2C63000);

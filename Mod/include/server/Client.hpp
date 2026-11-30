@@ -156,7 +156,7 @@ class Client {
         static bool setScenario(const char* worldName, int scenario);
         static int getScenario(const char* worldName);
         static int getScenario(int worldID);
-        static void sendCorrectScenario(const ChangeStageInfo* info);
+        static bool sendCorrectScenario(const ChangeStageInfo* info);
 
         static void addShine(int uid);
         static bool hasShine(int uid);
