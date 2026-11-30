@@ -25,19 +25,34 @@ for path in args.archives:
     with ZipFile(path) as archive:
         multidata = archive.read(next(n for n in archive.namelist() if n.endswith(".archipelago")))
     data = restricted_loads(zlib.decompress(multidata[1:]))
-    package = data["datapackage"]["Super Mario Odyssey"]["location_name_to_id"]
-    by_id = {id_: name for name, id_ in package.items()}
+    package = data["datapackage"]["Super Mario Odyssey"]
+    location_ids = package["location_name_to_id"]
+    item_ids = package["item_name_to_id"]
+    by_id = {id_: name for name, id_ in location_ids.items()}
     short_slots = 0
     for player, slot in data["slot_info"].items():
-        if slot.game != "Super Mario Odyssey" or not data["slot_data"].get(player, {}).get("short_kingdom_route"):
+        slot_data = data["slot_data"].get(player, {})
+        if slot.game != "Super Mario Odyssey" or not slot_data.get("short_kingdom_route"):
             continue
-        route = data["slot_data"][player]["short_kingdom_route"]
+        route = slot_data["short_kingdom_route"]
         counts.add(len(route))
         short_slots += 1
         active = {"Cap", "Bowser", "Moon", *(names[id_] for id_ in route)}
         locations = data["locations"][player]  # Keys are HOST location IDs, independent of recipient.
         assert 2499 in locations, (path, player, "missing Moon goal")
         assert not examples_always_omitted & set(locations), (path, player, "disabled check was generated")
+        if slot_data["capture_sanity"]:
+            precollected = data["precollected_items"].get(player, [])
+            assert item_ids["Frog"] in precollected, (path, player, "missing starting Frog")
+            assert {location_ids["Frog"], location_ids["Spark Pylon"]} <= locations.keys(), (
+                path, player, "missing Cap intro capture checks")
+            if "Metro" in active and "Wooded" not in active:
+                assert location_ids["Sherm"] not in locations, (path, player, "Wooded check survived")
+                assert item_ids["Sherm"] in precollected or any(
+                    item == item_ids["Sherm"] and recipient == player
+                    for host in data["locations"].values()
+                    for item, recipient, _ in host.values()
+                ), (path, player, "Metro needs a Sherm unlock")
         present = set()
         for id_ in locations:
             name = by_id[id_]

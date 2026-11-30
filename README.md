@@ -101,6 +101,7 @@ Super Mario Odyssey:
   goal: moon
   kingdoms_before_bowser: 4
   extra_moons: some
+  capture_sanity: true
 ```
 
 Zero leaves all existing settings unchanged. Values 1 through 9 pick exactly
@@ -109,7 +110,13 @@ and Moon are fixed and do not count. The draft pool is Cascade, Sand, Wooded,
 Lake, Lost, Metro, Seaside, Snow and Luncheon. Cloud and Ruined are initially
 excluded because their scripted cutscenes/ship transitions need separate
 validation. Short routes require the Moon goal, default Early Kingdom Order
-and moon requirements, and capture shuffle off.
+and default moon requirements.
+
+Capture shuffle grants Frog for the Cap intro. Capture checks stay in their
+modeled kingdoms and story phases. If an active check or story gate needs a
+capture from a skipped kingdom, the unlock can still appear as a shuffled
+item. For example, a route with Metro and without Wooded can still award
+Sherm. The Cap opening wire keeps its existing Spark Pylon exception.
 
 The APWorld filters actual locations before item creation and fill. It
 conservatively omits painting/secret-path and hint-art journeys and certain

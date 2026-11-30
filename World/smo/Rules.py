@@ -3,6 +3,20 @@ from .Options import SMOOptions
 from .Logic import total_moons, count_moons
 
 
+class CaptureRule:
+    """A gate and the capture unlocks it can use."""
+
+    def __init__(self, player, *groups):
+        self.player = player
+        self.groups = tuple((group,) if isinstance(group, str) else group for group in groups)
+
+    def __call__(self, state):
+        return all(state.has_any(group, self.player) for group in self.groups)
+
+    def item_names(self):
+        return {name for group in self.groups for name in group}
+
+
 def set_rules(self, options : SMOOptions) -> None:
     """ Sets the placement rules for Super Mario Odyssey.
         Args:
@@ -269,306 +283,209 @@ def set_rules(self, options : SMOOptions) -> None:
         self.multiworld.get_location("Darker Side - A Long Journey's End!", self.player).place_locked_item(self.create_item("Darker Side Multi-Moon"))
 
 
-    # Captures
-    if options.capture_sanity.value == options.capture_sanity.option_true:
-        # Cascade Story
-        set_location_rule("Cascade Kingdom - Our First Power Moon",
-                 lambda state: state.has("Chain Chomp", self.player))
-        set_location_rule("Cascade Kingdom - Multi Moon Atop the Falls",
-                 lambda state: (state.has("Big Chain Chomp", self.player) or state.has("T-Rex", self.player)) and state.has(
-            "Broode's Chain Chomp", self.player))
-        set_location_rule("Broode's Chain Chomp",
-                 lambda state: state.has("Big Chain Chomp", self.player) or state.has("T-Rex", self.player))
-        #set_rule(self.multiworld.get_location("Our First Power Moon", self.player),
-        #         lambda state: state.has("Chain Chomp", self.player) or state.has("T-Rex", self.player))
-        #set_rule(self.multiworld.get_location("Multi Moon Atop the Falls", self.player),
-        #         lambda state: state.has("Broode's Chain Chomp", self.player))
-        # Sand Story
-        set_location_rule("Sand Kingdom - The Hole in the Desert",
-                 lambda state: state.has("Bullet Bill", self.player) and state.has("Knucklotec's Fist", self.player))
+    for name, captures in capture_location_requirements(options):
+        set_location_rule(name, CaptureRule(self.player, *captures))
 
-        if self.options.goal > self.options.goal.option_lake:
-            # Wooded Story
-            set_location_rule("Wooded Kingdom - Path to the Secret Flower Field",
-                     lambda state: state.has("Sherm", self.player))
-            set_location_rule("Wooded Kingdom - Defend the Secret Flower Field!",
-                     lambda state: state.has("Uproot", self.player) and state.has("Sherm", self.player))
 
-        if self.options.goal > self.options.goal.option_lake:
-            # Metro Story
-            set_location_rule("Metro Kingdom - New Donk City's Pest Problem",
-                     lambda state: state.has("Sherm", self.player))
-            set_location_rule("Metro Kingdom - Powering Up the Station",
-                     lambda state: state.has("Manhole", self.player))
+def capture_location_requirements(options: SMOOptions):
+    if not options.capture_sanity.value:
+        return
 
-        if self.options.goal > self.options.goal.option_metro:
-            # Seaside Story
-            set_location_rule("Seaside Kingdom - The Hot Spring Seal",
-                     lambda state: state.has("Gushen", self.player))
-            set_location_rule("Seaside Kingdom - The Glass Is Half Full!",
-                     lambda state: state.has("Gushen", self.player))
-            # Snow Story
-            set_location_rule("Snow Kingdom - The Bound Bowl Grand Prix",
-                     lambda state: state.has("Shiverian Racer", self.player))
-            # Luncheon Story
-            set_location_rule("Luncheon Kingdom - Under the Cheese Rocks",
-                     lambda state: state.has("Hammer Bro", self.player))
-            set_location_rule("Luncheon Kingdom - Climb Up the Cascading Magma",
-                     lambda state: state.has("Lava Bubble", self.player))
-            set_location_rule("Luncheon Kingdom - Big Pot on the Volcano: Dive In!",
-                     lambda state: state.has("Meat", self.player))
-            set_location_rule("Luncheon Kingdom - Cookatiel Showdown!",
-                     lambda state: state.has("Lava Bubble", self.player))
+    # Cascade Story
+    yield "Cascade Kingdom - Our First Power Moon", ("Chain Chomp",)
+    yield "Cascade Kingdom - Multi Moon Atop the Falls", (("Big Chain Chomp", "T-Rex"), "Broode's Chain Chomp")
+    yield "Broode's Chain Chomp", (("Big Chain Chomp", "T-Rex"),)
 
-        if self.options.goal > self.options.goal.option_luncheon:
-            # Ruined Story
-            set_location_rule("Ruined Kingdom - Battle with the Lord of Lightning!",
-                     lambda state: state.has("Spark Pylon", self.player))
-            # Bowser Story
-            set_location_rule("Bowser Kingdom - Infiltrate Bowser's Castle!",
-                     lambda state: state.has("Spark Pylon", self.player))
-            set_location_rule("Bowser Kingdom - Smart Bombing",
-                     lambda state: state.has("Pokio", self.player))
-            # Moon Story
-            set_location_rule("Beat the Game",
-                     lambda state: state.has("Bowser", self.player))
+    #         lambda state: state.has("Chain Chomp", self.player) or state.has("T-Rex", self.player))
+    #         lambda state: state.has("Broode's Chain Chomp", self.player))
+    # Sand Story
+    yield "Sand Kingdom - The Hole in the Desert", ("Bullet Bill", "Knucklotec's Fist")
 
-        # Cap
-        set_location_rule("Cap Kingdom - Frog-jumping above the Fog",
-                 lambda state: state.has("Frog", self.player))
-        set_location_rule("Cap Kingdom - Frog-jumping from the Top Deck",
-                 lambda state: state.has("Frog", self.player))
-        set_location_rule("Cap Kingdom - Skimming the Poison Tide",
-                 lambda state: state.has("Paragoomba", self.player))
-        set_location_rule("Cap Kingdom - Slipping through the Poison Tide",
-                 lambda state: state.has("Paragoomba", self.player))
-        set_location_rule("Cap Kingdom - Push-Block Peril",
-                 lambda state: state.has("Spark Pylon", self.player))
-        set_location_rule("Cap Kingdom - Hidden Among the Push-Blocks",
-                 lambda state: state.has("Spark Pylon", self.player))
-        set_location_rule("Bonneton Tower Model",
-                 lambda state: state.has("Spark Pylon", self.player) and state.has("Paragoomba" , self.player))
+    if options.goal > options.goal.option_lake:
 
-        # Cascade
-        set_location_rule("Cascade Kingdom - Chomp Through the Rocks",
-                 lambda state: state.has("Chain Chomp", self.player))
-        set_location_rule("Cascade Kingdom - Dinosaur Nest: Running Wild!",
-                 lambda state: state.has("T-Rex", self.player))
-        set_location_rule("Cascade Kingdom - Nice Shot with the Chain Chomp!",
-                 lambda state: state.has("Chain Chomp", self.player))
-        set_location_rule("Cascade Kingdom - Very Nice Shot with the Chain Chomp!",
-                 lambda state: state.has("Chain Chomp", self.player))
-        set_location_rule("Cascade Kingdom - Behind the Waterfall",
-                 lambda state: state.has("Big Chain Chomp", self.player) or state.has("T-Rex", self.player))
+        # Wooded Story
+        yield "Wooded Kingdom - Path to the Secret Flower Field", ("Sherm",)
+        yield "Wooded Kingdom - Defend the Secret Flower Field!", ("Uproot", "Sherm")
 
-        # Sand
-        set_location_rule("Sand Kingdom - Wandering Cactus",
-                 lambda state: state.has("Cactus", self.player))
-        set_location_rule("Sand Kingdom - Underground Treasure Chest",
-                 lambda state: state.has("Bullet Bill", self.player))
-        set_location_rule("Sand Kingdom - Fishing in the Oasis",
-                 lambda state: state.has("Lakitu", self.player))
-        set_location_rule("Sand Kingdom - Love in the Heart of the Desert",
-                 lambda state: state.has("Goomba", self.player))
-        set_location_rule("Sand Kingdom - You're Quite a Catch, Captain Toad!",
-                 lambda state: state.has("Lakitu", self.player))
-        set_location_rule("Sand Kingdom - On the Lone Pillar",
-                 lambda state: state.has("Bullet Bill", self.player))
+    if options.goal > options.goal.option_lake:
+
+        # Metro Story
+        yield "Metro Kingdom - New Donk City's Pest Problem", ("Sherm",)
+        yield "Metro Kingdom - Powering Up the Station", ("Manhole",)
+
+    if options.goal > options.goal.option_metro:
+
+        # Seaside Story
+        yield "Seaside Kingdom - The Hot Spring Seal", ("Gushen",)
+        yield "Seaside Kingdom - The Glass Is Half Full!", ("Gushen",)
+
+        # Snow Story
+        yield "Snow Kingdom - The Bound Bowl Grand Prix", ("Shiverian Racer",)
+
+        # Luncheon Story
+        yield "Luncheon Kingdom - Under the Cheese Rocks", ("Hammer Bro",)
+        yield "Luncheon Kingdom - Climb Up the Cascading Magma", ("Lava Bubble",)
+        yield "Luncheon Kingdom - Big Pot on the Volcano: Dive In!", ("Meat",)
+        yield "Luncheon Kingdom - Cookatiel Showdown!", ("Lava Bubble",)
+
+    if options.goal > options.goal.option_luncheon:
+
+        # Ruined Story
+        yield "Ruined Kingdom - Battle with the Lord of Lightning!", ("Spark Pylon",)
+
+        # Bowser Story
+        yield "Bowser Kingdom - Infiltrate Bowser's Castle!", ("Spark Pylon",)
+        yield "Bowser Kingdom - Smart Bombing", ("Pokio",)
+
+        # Moon Story
+        yield "Beat the Game", ("Bowser",)
+
+    # Cap
+    yield "Cap Kingdom - Frog-jumping above the Fog", ("Frog",)
+    yield "Cap Kingdom - Frog-jumping from the Top Deck", ("Frog",)
+    yield "Cap Kingdom - Skimming the Poison Tide", ("Paragoomba",)
+    yield "Cap Kingdom - Slipping through the Poison Tide", ("Paragoomba",)
+    yield "Cap Kingdom - Push-Block Peril", ("Spark Pylon",)
+    yield "Cap Kingdom - Hidden Among the Push-Blocks", ("Spark Pylon",)
+    yield "Bonneton Tower Model", ("Spark Pylon", "Paragoomba")
+
+    # Cascade
+    yield "Cascade Kingdom - Chomp Through the Rocks", ("Chain Chomp",)
+    yield "Cascade Kingdom - Dinosaur Nest: Running Wild!", ("T-Rex",)
+    yield "Cascade Kingdom - Nice Shot with the Chain Chomp!", ("Chain Chomp",)
+    yield "Cascade Kingdom - Very Nice Shot with the Chain Chomp!", ("Chain Chomp",)
+    yield "Cascade Kingdom - Behind the Waterfall", (("Big Chain Chomp", "T-Rex"),)
+
+    # Sand
+    yield "Sand Kingdom - Wandering Cactus", ("Cactus",)
+    yield "Sand Kingdom - Underground Treasure Chest", ("Bullet Bill",)
+    yield "Sand Kingdom - Fishing in the Oasis", ("Lakitu",)
+    yield "Sand Kingdom - Love in the Heart of the Desert", ("Goomba",)
+    yield "Sand Kingdom - You're Quite a Catch, Captain Toad!", ("Lakitu",)
+    yield "Sand Kingdom - On the Lone Pillar", ("Bullet Bill",)
+
+    # Change when entrance rando implemented
+    yield "Sand Kingdom - Strange Neighborhood", ("Mini Rocket",)
+    yield "Sand Kingdom - Above a Strange Neighborhood", ("Mini Rocket",)
+    yield "Inverted Pyramid Model", ("Mini Rocket", "Bullet Bill", "Knucklotec's Fist")
+
+    if options.goal > options.goal.option_lake:
+
+        # Wooded
+        yield "Wooded Kingdom - By the Babbling Brook in the Deep Woods", (("Coin Coffer", "T-Rex"),)
+        yield "Wooded Kingdom - The Hard Rock in Deep Woods", (("Coin Coffer", "T-Rex"),)
+        yield "Wooded Kingdom - A Treasure Made of Coins", ("Coin Coffer",)
+        yield "Wooded Kingdom - Beneath the Roots of a Moving Tree", ("Tree",)
+        yield "Wooded Kingdom - Love in the Forest Ruins", ("Goomba",)
+        yield "Wooded Kingdom - Elevator Blind Spot", ("Sherm",)
+        yield "Wooded Kingdom - Inside the Rock in the Forest", (("Coin Coffer", "Sherm"),)
+        yield "Wooded Kingdom - Stretching Your Legs", ("Uproot",)
+
+        # Add vine sub area uproot req if trick jump not possible
+        # Change when entrance rando implemented
+        yield "Wooded Kingdom - Wandering in the Fog", ("Paragoomba", "Mini Rocket")
+        yield "Wooded Kingdom - Nut Hidden in the Fog", ("Mini Rocket",)
+        yield "Steam Gardener Watering Can", ("Boulder",)
+
+        # Lake
+        yield "Lake Kingdom - End of the Hidden Passage", ("Zipper",)
+        yield "Lake Kingdom - Lake Fishing", ("Lakitu",)
+        yield "Lake Kingdom - I Met a Lake Cheep Cheep!", ("Cheep Cheep",)
+        yield "Lake Kingdom - A Successful Repair Job", ("Puzzle Part (Lake Kingdom)",)
 
         # Change when entrance rando implemented
-        set_location_rule("Sand Kingdom - Strange Neighborhood",
-                 lambda state: state.has("Mini Rocket", self.player))
-        set_location_rule("Sand Kingdom - Above a Strange Neighborhood",
-                 lambda state: state.has("Mini Rocket", self.player))
-        set_location_rule("Inverted Pyramid Model",
-                 lambda state: state.has("Mini Rocket", self.player) and state.has("Bullet Bill", self.player) and state.has("Knucklotec's Fist", self.player))
+        yield "Lake Kingdom - Unzip the Chasm", ("Zipper",)
+        yield "Lake Kingdom - Super-Secret Zipper", ("Zipper",)
+        yield "Underwater Dome", ("Zipper",)
 
-        if self.options.goal > self.options.goal.option_lake:
-            # Wooded
-            set_location_rule("Wooded Kingdom - By the Babbling Brook in the Deep Woods",
-                     lambda state: state.has("Coin Coffer", self.player) or state.has("T-Rex", self.player))
-            set_location_rule("Wooded Kingdom - The Hard Rock in Deep Woods",
-                     lambda state: state.has("Coin Coffer", self.player) or state.has("T-Rex", self.player))
-            set_location_rule("Wooded Kingdom - A Treasure Made of Coins",
-                     lambda state: state.has("Coin Coffer", self.player))
-            set_location_rule("Wooded Kingdom - Beneath the Roots of a Moving Tree",
-                     lambda state: state.has("Tree", self.player))
-            set_location_rule("Wooded Kingdom - Love in the Forest Ruins",
-                     lambda state: state.has("Goomba", self.player))
-            set_location_rule("Wooded Kingdom - Elevator Blind Spot",
-                     lambda state: state.has("Sherm", self.player))
-            set_location_rule("Wooded Kingdom - Inside the Rock in the Forest",
-                     lambda state: state.has("Coin Coffer", self.player) or state.has("Sherm", self.player))
-            set_location_rule("Wooded Kingdom - Stretching Your Legs",
-                     lambda state: state.has("Uproot", self.player))
-            # Add vine sub area uproot req if trick jump not possible
-            # Change when entrance rando implemented
-            set_location_rule("Wooded Kingdom - Wandering in the Fog",
-                     lambda state: state.has("Paragoomba", self.player) and state.has("Mini Rocket", self.player))
-            set_location_rule("Wooded Kingdom - Nut Hidden in the Fog",
-                     lambda state: state.has("Mini Rocket", self.player))
-            set_location_rule("Steam Gardener Watering Can",
-                     lambda state: state.has("Boulder", self.player))
+    if options.goal > options.goal.option_lake:
 
-            # Lake
-            set_location_rule("Lake Kingdom - End of the Hidden Passage",
-                     lambda state: state.has("Zipper", self.player))
-            set_location_rule("Lake Kingdom - Lake Fishing",
-                     lambda state: state.has("Lakitu", self.player))
-            set_location_rule("Lake Kingdom - I Met a Lake Cheep Cheep!",
-                     lambda state: state.has("Cheep Cheep", self.player))
-            set_location_rule("Lake Kingdom - A Successful Repair Job",
-                     lambda state: state.has("Puzzle Part (Lake Kingdom)", self.player))
-            # Change when entrance rando implemented
-            set_location_rule("Lake Kingdom - Unzip the Chasm",
-                     lambda state: state.has("Zipper", self.player))
-            set_location_rule("Lake Kingdom - Super-Secret Zipper",
-                     lambda state: state.has("Zipper", self.player))
-            set_location_rule("Underwater Dome",
-                     lambda state: state.has("Zipper", self.player))
+        # Cloud
+        yield "Cloud Kingdom - Picture Match: Basically a Goomba", ("Picture Match Part (Goomba)",)
 
+        # Lost
+        yield "Lost Kingdom - Soaring Over the Forgotten Isle!", ("Glydon",)
+        yield "Lost Kingdom - Twist ‘n' Turn-Up Treasure", ("Tropical Wiggler",)
 
-        if self.options.goal > self.options.goal.option_lake:
-            # Cloud
-            set_location_rule("Cloud Kingdom - Picture Match: Basically a Goomba",
-                     lambda state: state.has("Picture Match Part (Goomba)", self.player))
+        # Metro
+        yield "Metro Kingdom - Remotely Captured Car", ("RC Car",)
+        yield "Metro Kingdom - RC Car Pro!", ("RC Car",)
+        yield "Metro Kingdom - Rewiring the Neighborhood", ("Spark Pylon",)
+        yield "Metro Kingdom - Off the Beaten Wire", ("Spark Pylon",)
 
-            # Lost
-            set_location_rule("Lost Kingdom - Soaring Over the Forgotten Isle!",
-                     lambda state: state.has("Glydon", self.player))
-            set_location_rule("Lost Kingdom - Twist ‘n' Turn-Up Treasure",
-                     lambda state: state.has("Tropical Wiggler", self.player))
+        # Change when entrance rando implemented
+        yield "Metro Kingdom - Moon Shards Under Siege", ("Taxi", "Sherm")
+        yield "Metro Kingdom - Sharpshooting Under Siege", ("Taxi", "Sherm")
+        yield "Metro Kingdom - Inside the Rotating Maze", ("Manhole",)
+        yield "Metro Kingdom - Outside the Rotating Maze", ("Manhole",)
+        yield "Metro Kingdom - Vaulting Up a High-Rise", ("Mini Rocket",)
+        yield "Metro Kingdom - Hanging from a High-Rise", ("Mini Rocket",)
+        yield "Metro Kingdom - Sewer Treasure", ("Manhole",)
+        yield "Pauline Statue", ("Manhole", "Mini Rocket")
 
-            # Metro
-            set_location_rule("Metro Kingdom - Remotely Captured Car",
-                     lambda state: state.has("RC Car", self.player))
-            set_location_rule("Metro Kingdom - RC Car Pro!",
-                     lambda state: state.has("RC Car", self.player))
-            set_location_rule("Metro Kingdom - Rewiring the Neighborhood",
-                     lambda state: state.has("Spark Pylon", self.player))
-            set_location_rule("Metro Kingdom - Off the Beaten Wire",
-                     lambda state: state.has("Spark Pylon", self.player))
-            # Change when entrance rando implemented
-            set_location_rule("Metro Kingdom - Moon Shards Under Siege",
-                     lambda state: state.has("Taxi", self.player) and state.has("Sherm", self.player))
-            set_location_rule("Metro Kingdom - Sharpshooting Under Siege",
-                     lambda state: state.has("Taxi", self.player) and state.has("Sherm", self.player))
-            set_location_rule("Metro Kingdom - Inside the Rotating Maze",
-                     lambda state: state.has("Manhole", self.player))
-            set_location_rule("Metro Kingdom - Outside the Rotating Maze",
-                     lambda state: state.has("Manhole", self.player))
-            set_location_rule("Metro Kingdom - Vaulting Up a High-Rise",
-                     lambda state: state.has("Mini Rocket", self.player))
-            set_location_rule("Metro Kingdom - Hanging from a High-Rise",
-                     lambda state: state.has("Mini Rocket", self.player))
-            set_location_rule("Metro Kingdom - Sewer Treasure",
-                     lambda state: state.has("Manhole", self.player))
-            set_location_rule("Pauline Statue",
-                     lambda state: state.has("Manhole", self.player) and state.has("Mini Rocket", self.player))
+    if options.goal > options.goal.option_metro:
 
-        if self.options.goal > self.options.goal.option_metro:
-            # Seaside
-            set_location_rule("Seaside Kingdom - Love by the Seaside",
-                     lambda state: state.has("Goomba", self.player))
-            set_location_rule("Seaside Kingdom - Fly Through the Narrow Valley",
-                     lambda state: state.has("Gushen", self.player))
-            set_location_rule("Seaside Kingdom - Treasure Chest in the Narrow Valley",
-                     lambda state: state.has("Gushen", self.player))
-            set_location_rule("Seaside Kingdom - Lighthouse Leaper",
-                     lambda state: state.has("Glydon", self.player))
-            set_location_rule("Sand Jar",
-                     lambda state: state.has("Gushen", self.player))
-            # Change when entrance rando implemented
-            set_location_rule("Seaside Kingdom - Wading in the Cloud Sea",
-                     lambda state: state.has("Mini Rocket", self.player))
-            set_location_rule("Seaside Kingdom - Sunken Treasure in the Cloud Sea",
-                     lambda state: state.has("Mini Rocket", self.player))
+        # Seaside
+        yield "Seaside Kingdom - Love by the Seaside", ("Goomba",)
+        yield "Seaside Kingdom - Fly Through the Narrow Valley", ("Gushen",)
+        yield "Seaside Kingdom - Treasure Chest in the Narrow Valley", ("Gushen",)
+        yield "Seaside Kingdom - Lighthouse Leaper", ("Glydon",)
+        yield "Sand Jar", ("Gushen",)
 
-            # Snow
-            set_location_rule("Snow Kingdom - Ice-Dodging Goomba Stack",
-                     lambda state: state.has("Goomba", self.player))
-            set_location_rule("Snow Kingdom - Fishing in the Glacier!",
-                     lambda state: state.has("Lakitu", self.player))
-            set_location_rule("Snow Kingdom - Snowline Circuit Class S",
-                     lambda state: state.has("Shiverian Racer", self.player))
-            set_location_rule("Shiverian Nesting Dolls",
-                     lambda state: state.has("Ty-foo", self.player))
-            # Change when entrance rando implemented
-            set_location_rule("Snow Kingdom - Blowing and Sliding",
-                     lambda state: state.has("Ty-foo", self.player))
+        # Change when entrance rando implemented
+        yield "Seaside Kingdom - Wading in the Cloud Sea", ("Mini Rocket",)
+        yield "Seaside Kingdom - Sunken Treasure in the Cloud Sea", ("Mini Rocket",)
 
-            # Luncheon
-            set_location_rule("Luncheon Kingdom - Love Above the Lava",
-                     lambda state: state.has("Goomba", self.player))
-            set_location_rule("Luncheon Kingdom - A Strong Simmer",
-                     lambda state: state.has("Lava Bubble", self.player))
-            set_location_rule("Luncheon Kingdom - An Extreme Simmer",
-                     lambda state: state.has("Lava Bubble", self.player))
-            set_location_rule("Luncheon Kingdom - Excavate ‘n' Search the Cheese Rocks",
-                     lambda state: state.has("Hammer Bro", self.player))
-            set_location_rule("Luncheon Kingdom - Climb the Cheese Rocks",
-                     lambda state: state.has("Hammer Bro", self.player))
-            set_location_rule("Luncheon Kingdom - Light the Lantern on the Small Island",
-                     lambda state: state.has("Fire Bro", self.player) or state.has("Lava Bubble", self.player))
-            set_location_rule("Luncheon Kingdom - All the Cracks Are Fixed",
-                     lambda state: state.has("Lava Bubble", self.player))
-            set_location_rule("Luncheon Kingdom - Taking Notes: Swimming in Magma",
-                     lambda state: state.has("Lava Bubble", self.player))
-            set_location_rule("Luncheon Kingdom - Magma Narrow Path",
-                     lambda state: state.has("Lava Bubble", self.player))
-            set_location_rule("Luncheon Kingdom - Crossing to the Magma",
-                     lambda state: state.has("Lava Bubble", self.player))
-            set_location_rule("Luncheon Kingdom - Treasure Beneath the Cheese Rocks",
-                     lambda state: state.has("Hammer Bro", self.player))
-            set_location_rule("Luncheon Kingdom - Alcove Behind the Pillars of Magma",
-                     lambda state: state.has("Lava Bubble", self.player))
-            set_location_rule("Luncheon Kingdom - Beneath the Rolling Vegetables",
-                     lambda state: state.has("Lava Bubble", self.player))
-            set_location_rule("Luncheon Kingdom - Golden Turnip Recipe 3",
-                     lambda state: state.has("Hammer Bro", self.player))
-            set_location_rule("Souvenir Forks",
-                     lambda state: state.has("Hammer Bro", self.player) and state.has("Lava Bubble", self.player))
-            set_location_rule("Vegetable Plate",
-                     lambda state: state.has("Hammer Bro", self.player) and state.has("Lava Bubble", self.player))
-            # Change when entrance rando implemented
-            set_location_rule("Luncheon Kingdom - Fork Flickin' to the Summit",
-                     lambda state: state.has("Volbonan", self.player))
-            set_location_rule("Luncheon Kingdom - Fork Flickin' Detour",
-                     lambda state: state.has("Volbonan", self.player))
+        # Snow
+        yield "Snow Kingdom - Ice-Dodging Goomba Stack", ("Goomba",)
+        yield "Snow Kingdom - Fishing in the Glacier!", ("Lakitu",)
+        yield "Snow Kingdom - Snowline Circuit Class S", ("Shiverian Racer",)
+        yield "Shiverian Nesting Dolls", ("Ty-foo",)
 
-        if self.options.goal > self.options.goal.option_luncheon:
-            # Bowser
-            set_location_rule("Bowser Kingdom - Stack up above the wall",
-                     lambda state: state.has("Goomba", self.player))
-            set_location_rule("Bowser Kingdom - Poking Your Nose in the Plaster Wall",
-                     lambda state: state.has("Pokio", self.player))
-            set_location_rule("Bowser Kingdom - Poking the Turret Wall",
-                     lambda state: state.has("Pokio", self.player))
-            set_location_rule("Bowser Kingdom - Jizo All in a Row",
-                     lambda state: state.has("Jizo", self.player))
-            set_location_rule("Bowser Kingdom - Underground Jizo",
-                     lambda state: state.has("Jizo", self.player))
-            set_location_rule("Bowser Kingdom - Fishing(?) in Bowser's Castle",
-                     lambda state: state.has("Lakitu", self.player))
-            set_location_rule("Bowser Kingdom - Jizo's Big Adventure",
-                     lambda state: state.has("Jizo", self.player))
-            set_location_rule("Bowser Kingdom - Jizo and the Hidden Room",
-                     lambda state: state.has("Jizo", self.player))
-            set_location_rule("Bowser Kingdom - Behind the Big Wall",
-                     lambda state: state.has("Spark Pylon", self.player))
-            set_location_rule("Bowser Kingdom - Taking notes: Between spinies",
-                     lambda state: state.has("Spark Pylon", self.player))
+        # Change when entrance rando implemented
+        yield "Snow Kingdom - Blowing and Sliding", ("Ty-foo",)
 
-            # Moon
-            #if self.options.goal > self.options.goal.option_moon:
-            set_location_rule("Moon Kingdom - Under the Bowser Statue",
-                    lambda state: state.has("Bowser statue", self.player))
-            set_location_rule("Moon Kingdom - In a Hole in the Magma",
-                     lambda state: state.has("Parabones", self.player))
-            set_location_rule("Moon Kingdom - Around the Barrier Wall",
-                     lambda state: state.has("Banzai Bill", self.player))
-            set_location_rule("Moon Kingdom - Fly to the Treasure Chest and Back",
-                 lambda state: state.has("Banzai Bill", self.player))
+        # Luncheon
+        yield "Luncheon Kingdom - Love Above the Lava", ("Goomba",)
+        yield "Luncheon Kingdom - A Strong Simmer", ("Lava Bubble",)
+        yield "Luncheon Kingdom - An Extreme Simmer", ("Lava Bubble",)
+        yield "Luncheon Kingdom - Excavate ‘n' Search the Cheese Rocks", ("Hammer Bro",)
+        yield "Luncheon Kingdom - Climb the Cheese Rocks", ("Hammer Bro",)
+        yield "Luncheon Kingdom - Light the Lantern on the Small Island", (("Fire Bro", "Lava Bubble"),)
+        yield "Luncheon Kingdom - All the Cracks Are Fixed", ("Lava Bubble",)
+        yield "Luncheon Kingdom - Taking Notes: Swimming in Magma", ("Lava Bubble",)
+        yield "Luncheon Kingdom - Magma Narrow Path", ("Lava Bubble",)
+        yield "Luncheon Kingdom - Crossing to the Magma", ("Lava Bubble",)
+        yield "Luncheon Kingdom - Treasure Beneath the Cheese Rocks", ("Hammer Bro",)
+        yield "Luncheon Kingdom - Alcove Behind the Pillars of Magma", ("Lava Bubble",)
+        yield "Luncheon Kingdom - Beneath the Rolling Vegetables", ("Lava Bubble",)
+        yield "Luncheon Kingdom - Golden Turnip Recipe 3", ("Hammer Bro",)
+        yield "Souvenir Forks", ("Hammer Bro", "Lava Bubble")
+        yield "Vegetable Plate", ("Hammer Bro", "Lava Bubble")
+
+        # Change when entrance rando implemented
+        yield "Luncheon Kingdom - Fork Flickin' to the Summit", ("Volbonan",)
+        yield "Luncheon Kingdom - Fork Flickin' Detour", ("Volbonan",)
+
+    if options.goal > options.goal.option_luncheon:
+
+        # Bowser
+        yield "Bowser Kingdom - Stack up above the wall", ("Goomba",)
+        yield "Bowser Kingdom - Poking Your Nose in the Plaster Wall", ("Pokio",)
+        yield "Bowser Kingdom - Poking the Turret Wall", ("Pokio",)
+        yield "Bowser Kingdom - Jizo All in a Row", ("Jizo",)
+        yield "Bowser Kingdom - Underground Jizo", ("Jizo",)
+        yield "Bowser Kingdom - Fishing(?) in Bowser's Castle", ("Lakitu",)
+        yield "Bowser Kingdom - Jizo's Big Adventure", ("Jizo",)
+        yield "Bowser Kingdom - Jizo and the Hidden Room", ("Jizo",)
+        yield "Bowser Kingdom - Behind the Big Wall", ("Spark Pylon",)
+        yield "Bowser Kingdom - Taking notes: Between spinies", ("Spark Pylon",)
+
+        # Moon
+        yield "Moon Kingdom - Under the Bowser Statue", ("Bowser statue",)
+        yield "Moon Kingdom - In a Hole in the Magma", ("Parabones",)
+        yield "Moon Kingdom - Around the Barrier Wall", ("Banzai Bill",)
+        yield "Moon Kingdom - Fly to the Treasure Chest and Back", ("Banzai Bill",)
 
 
 # for debugging purposes, you may want to visualize the layout of your world. Uncomment the following code to
