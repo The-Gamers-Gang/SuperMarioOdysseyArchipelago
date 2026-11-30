@@ -145,12 +145,21 @@ B59E28 B seadPrintHook // sead::system::print
 // TokimekiMayorNpc::init()
 3E930C BL isGrabShine
 
-// GameDataHolder::changeNextStage()
-52F71C BL onStageChange
+// GameDataHolder::changeNextStage returns whether the request was accepted.
+52F6F4 B tryScheduleStageChange
+// Preserve that result in the normal and two race-stage wrappers.
+527A78 NOP
+527AAC MOV W0, #0
+527AC4 NOP
+527B04 NOP
 
 // GameDataFile::changeNextStageWithDemoWorldWarp()
 // Kingdom-order PoC: Odyssey departure only. Other stage changes stay on onStageChange.
 51DA40 BL onDepartureStageChange
+51DA44:
+    CBZ W0, #0x244 // Rejected. Branch to the existing epilogue at 51DC88.
+    STR W0, [X19, #0x9F8] // Accepted. Set the native demo transition flag.
+    LDR X0, [X19, #0x850]
 
 // Skip Shine Demo
 // PlayerActorHakoniwa::startDemoShineGet()
