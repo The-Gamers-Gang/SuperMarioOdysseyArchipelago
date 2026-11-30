@@ -122,6 +122,7 @@ class TrackerRegenTest(unittest.TestCase):
         world.options = types.SimpleNamespace(
             counts=0,
             goal=types.SimpleNamespace(value=2, option_moon=13),
+            capture_sanity=types.SimpleNamespace(value=0),
         )
         return world
 
@@ -154,7 +155,20 @@ class TrackerRegenTest(unittest.TestCase):
         self.assertEqual(world.early_kingdom_order, (4, 1, 2))
         self.assertEqual(world.short_route, (10, 6))
         self.assertEqual(world.options.goal.value, 13)
+        self.assertEqual(world.options.capture_sanity.value, 0)
         self.assertEqual(self.calls, [(world, world.multiworld, 1)])
+
+    def test_short_route_regen_restores_capture_shuffle(self):
+        world = self._world({
+            "Super Mario Odyssey": {
+                "MoonCounts": {"cascade": 5},
+                "ShortKingdomRoute": [1, 7],
+                "CaptureSanity": 1,
+            }
+        })
+        self.world_module.SMOWorld.create_regions(world)
+        self.assertEqual(world.short_route, (1, 7))
+        self.assertEqual(world.options.capture_sanity.value, 1)
 
 
 if __name__ == "__main__":

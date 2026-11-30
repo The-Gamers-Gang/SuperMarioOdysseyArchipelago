@@ -3,6 +3,7 @@ from .KingdomOrder import EARLY_KINGDOMS, SHORT_KINGDOMS
 from BaseClasses import Region
 from . import world_list
 from .Options import SMOOptions
+from .Rules import CaptureRule
 from .Locations import SMOLocation, loc_Cap, loc_Cascade, loc_Cascade_Revisit, \
     loc_Sand, loc_Lake, loc_Wooded, loc_Cloud, loc_Lost, loc_Lost_Revisit, loc_Metro, \
     loc_Snow, loc_Seaside, loc_Luncheon, loc_Ruined, loc_Bowser, loc_Moon, \
@@ -457,31 +458,31 @@ def create_regions(self, world, player):
         world.regions.append(regMetroPostGameCaptures)
 
     # Progression Connections
-        regCascade.connect(regCascadePeace, "Menu", lambda state: state.has("Broode's Chain Chomp", player) and (state.has("Big Chain Chomp", self.player) or state.has("T-Rex", self.player)))
+        regCascade.connect(regCascadePeace, "Menu",
+                           CaptureRule(player, "Broode's Chain Chomp", ("Big Chain Chomp", "T-Rex")))
         regSandUnderground.connect(regSandPeace, "Sand World Peace",
-            lambda state: state.has("Bullet Bill", self.player) and state.has("Knucklotec's Fist", self.player))
+                                   CaptureRule(player, "Bullet Bill", "Knucklotec's Fist"))
         regWoodedStory1.connect(regWoodedPeace, "Wooded World Peace",
-                                lambda state: state.has("Uproot", self.player) and state.has("Sherm", self.player))
+                                CaptureRule(player, "Uproot", "Sherm"))
         regLost.connect(regNightMetro, "Night Metro Enter",
                          lambda state: count_moons(self, state, "Lost", player) >= self.moon_counts["lost"] and state.has("Spark Pylon", player))
-        regNightMetro.connect(regMetro, "Metro Enter", lambda state: state.has("Sherm", player))
+        regNightMetro.connect(regMetro, "Metro Enter", CaptureRule(player, "Sherm"))
 
-        regMetro.connect(regMetroSewer, "Metro Sewer", lambda state: state.has("Manhole", player))
-        regSnow.connect(regSnowPeace, "Snow World Peace", lambda state: state.has("Shiverian Racer", player))
-        regSeaside.connect(regSeasidePeace, "Seaside World Peace", lambda state: state.has("Gushen", player))
-        regLuncheonCheese.connect(regMushroomLuncheon, "Luncheon Mushroom Painting", lambda state: state.has("Lava Bubble", player))
+        regMetro.connect(regMetroSewer, "Metro Sewer", CaptureRule(player, "Manhole"))
+        regSnow.connect(regSnowPeace, "Snow World Peace", CaptureRule(player, "Shiverian Racer"))
+        regSeaside.connect(regSeasidePeace, "Seaside World Peace", CaptureRule(player, "Gushen"))
+        regLuncheonCheese.connect(regMushroomLuncheon, "Luncheon Mushroom Painting", CaptureRule(player, "Lava Bubble"))
         regLuncheonSpewart.connect(regLuncheonCheese, "Luncheon Meat Plateau",
-                                   lambda state: state.has("Hammer Bro", player))
+                                   CaptureRule(player, "Hammer Bro"))
         regLuncheonCheese.connect(regLuncheonPeace, "Luncheon World Peace",
-                                  lambda state: state.has("Lava Bubble", player) and state.has("Meat", player))
+                                  CaptureRule(player, "Lava Bubble", "Meat"))
 
-        regBowser.connect(regBowserInfiltrate, "Bowser Infiltrate",lambda state: state.has("Spark Pylon", player)
-                                        and state.has("Pokio", player))
+        regBowser.connect(regBowserInfiltrate, "Bowser Infiltrate", CaptureRule(player, "Spark Pylon", "Pokio"))
         regBowserInfiltrate.connect(regBowserBombing, "Bowser Bombing")
 
         regBowserBombing.connect(regBowserMecha, "Bowser Mecha Fight")
 
-        regMoon.connect(regPostMoon, "Post Moon", lambda state: state.has("Bowser", player))
+        regMoon.connect(regPostMoon, "Post Moon", CaptureRule(player, "Bowser"))
 
     else:
         regCascade.connect(regCascadePeace)
@@ -577,8 +578,7 @@ def create_regions(self, world, player):
     regPostGame.connect(regDarker, "Darker Access", lambda state: total_moons(self, state, player) >= self.moon_counts["darker"])
 
     if self.options.capture_sanity.value == self.options.capture_sanity.option_true:
-        regMetro.connect(regMetroShop, "Metro Shop", lambda state: state.has("Spark Pylon", player)
-                         and state.has("Sherm", player))
+        regMetro.connect(regMetroShop, "Metro Shop", CaptureRule(player, "Spark Pylon", "Sherm"))
 
     else:
         regMetro.connect(regMetroShop)
@@ -606,10 +606,12 @@ def create_regions(self, world, player):
 
 
     # Capture Connections
-    #if self.options.capture_sanity.value == self.options.capture_sanity.option_true:
-    regCascade.connect(regCapCaptures)
+    if not self.short_route:
+        regCascade.connect(regCapCaptures)
+        regSand.connect(regCapRevisitCaptures)
+    elif self.options.capture_sanity.value:
+        regCap.connect(regCapCaptures)
     regCascade.connect(regCascadeCaptures)
-    regSand.connect(regCapRevisitCaptures)
     regSand.connect(regSandCaptures)
     regSandUnderground.connect(regSandUndergroundCaptures)
     regSandPeace.connect(regSandPeaceCaptures)
@@ -688,11 +690,15 @@ def create_regions(self, world, player):
         start.connect(regCap, "Short Route Cap")
         regCap.connect(entries[selected[0]], "Short Route First Kingdom")
         for source, destination in zip(selected, [*selected[1:], "Bowser"]):
+            def can_depart(state, kingdom=source):
+                return count_moons(self, state, kingdom, player) >= self.moon_counts[kingdom.lower()]
+
             exits[source].connect(
-                entries[destination], f"Short Route {source} to {destination}",
-                lambda state, kingdom=source: count_moons(self, state, kingdom, player)
-                                               >= self.moon_counts[kingdom.lower()]
+                entries[destination], f"Short Route {source} to {destination}", can_depart
             )
+            if source == selected[0] and self.options.capture_sanity.value:
+                # The opening scenario does not have the Cap revisit capture.
+                exits[source].connect(regCapRevisitCaptures, "Short Route Cap Capture Revisit", can_depart)
         # Lock the real final check and make AP's fill prove that it is reachable.
         world.get_location("Beat the Game", player).place_locked_item(self.create_item("Beat the Game"))
         world.completion_condition[player] = lambda state: state.has("Beat the Game", player)

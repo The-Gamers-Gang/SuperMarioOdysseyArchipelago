@@ -10,7 +10,7 @@ from .Locations import locations_table, SMOLocation, locations_list, post_game_l
 from .Options import EarlyKingdomOrder, SMOOptions
 from .KingdomOrder import (EARLY_KINGDOMS, SLOT_KEY, roll_order, validate_order,
                            SHORT_KINGDOMS, SHORT_KEY, roll_short_route, validate_short_route)
-from .Rules import set_rules
+from .Rules import CaptureRule, capture_location_requirements, set_rules
 from .Regions import create_regions
 from BaseClasses import Item, ItemClassification
 from worlds.AutoWorld import World
@@ -201,6 +201,7 @@ class SMOWorld(World):
                     self.short_route = validate_short_route(passthrough.get("ShortKingdomRoute", ()))
                     if self.short_route:
                         self.options.goal.value = self.options.goal.option_moon
+                        self.options.capture_sanity.value = passthrough.get("CaptureSanity", 0)
         elif self.options.counts > 0:
             self.randomize_moon_amounts()
         create_regions(self, self.multiworld, self.player)
@@ -211,8 +212,8 @@ class SMOWorld(World):
         if self.options.kingdoms_before_bowser.value:
             if self.options.goal.value != self.options.goal.option_moon:
                 raise ValueError("Kingdoms Before Bowser currently requires the Moon goal.")
-            if self.options.counts.value or self.options.capture_sanity.value:
-                raise ValueError("Short routes require default moon quotas and captures off.")
+            if self.options.counts.value:
+                raise ValueError("Short routes require default moon quotas.")
             if self.options.early_kingdom_order.value:
                 raise ValueError("Use the default Early Kingdom Order with Kingdoms Before Bowser.")
             self.short_route = roll_short_route(self.random, self.options.kingdoms_before_bowser.value)
@@ -437,19 +438,30 @@ class SMOWorld(World):
                 item = item_names.pop(random.randint(0, len(item_names) - 1))
                 self.get_location(item).place_locked_item(self.create_item(item))
 
-        # Captures
-        locations: list = []
-        for location in self.get_locations():
-            if location.name in capture_items:
-                locations += [location.name]
-
+        # Short routes can need a capture whose original check is in an omitted kingdom.
+        short_captures = self.short_route and self.options.capture_sanity.value
         if self.options.capture_sanity.value == self.options.capture_sanity.option_true:
-            for location in locations:
-                if location in capture_items and not location in self.multiworld.early_items[self.player]:
-                    pool.append(location)
+            if short_captures:
+                active = {location.name for location in self.get_locations()}
+                captures = active.intersection(capture_items)
+                for name, requirements in capture_location_requirements(self.options):
+                    if name in active:
+                        captures.update(CaptureRule(self.player, *requirements).item_names())
+                for region in self.multiworld.get_regions(self.player):
+                    for entrance in region.exits:
+                        if isinstance(entrance.access_rule, CaptureRule):
+                            captures.update(entrance.access_rule.item_names())
+                inventory = self.options.start_inventory.value
+                pool.extend(name for name in capture_items if name in captures and not inventory.get(name))
+            else:
+                pool.extend(location.name for location in self.get_locations()
+                            if location.name in capture_items
+                            and location.name not in self.multiworld.early_items[self.player])
 
         # Remove start_inventory items from pool
         for start_item in self.options.start_inventory:
+            if short_captures and start_item in capture_items:
+                continue
             for num in range(self.options.start_inventory[start_item]):
                 pool.remove(start_item)
 
