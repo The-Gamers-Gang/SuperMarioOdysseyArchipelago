@@ -597,6 +597,7 @@ sub_area_flower_field_peace = {
 }
 
 loc_Wooded_Captures = {
+    "Poison Piranha Plant": 3720,
     "Uproot": 3721,
     "Fire Bro": 3722,
     "Coin Coffer": 3724,
@@ -607,10 +608,6 @@ loc_Wooded_Captures = {
 loc_Wooded_Captures_Post_Story1 = {
     "Sherm": 3723,
 }
-loc_Wooded_Captures_Postgame = {
-    "Poison Piranha Plant": 3720,
-}
-
 loc_Wooded_Shop = {
     "Explorer Hat": 2506,
     "Explorer Outfit": 2544,
@@ -1323,6 +1320,9 @@ loc_Luncheon_Peace = {
 
 loc_Luncheon_Captures = {
     "Lava Bubble": 3737,
+}
+
+loc_Luncheon_Captures_Post_Spewart = {
     "Volbonan": 3738,
     "Hammer Bro": 3739,
 }
