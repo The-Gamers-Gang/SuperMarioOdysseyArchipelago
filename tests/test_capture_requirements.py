@@ -34,3 +34,30 @@ class CaptureRequirementsTest(unittest.TestCase):
             self.assertIn(name, self.world_module.SMOWorld.location_name_to_id)
             captures = self.world_module.CaptureRule(1, *requirements).item_names()
             self.assertLessEqual(captures, known_captures, name)
+
+    def test_moon_puzzles_and_mushroom_rematches_gate_the_used_capture(self):
+        options = SimpleNamespace(
+            goal=self.options.Goal.from_any("darker"),
+            capture_sanity=self.options.CaptureSanity.from_any(True),
+        )
+        rules = dict(self.world_module.capture_location_requirements(options))
+        expectations = {
+            "Sand Kingdom - The Invisible Maze": ("Moe-Eye",),
+            "Sand Kingdom - An invisible Gleam": ("Moe-Eye",),
+            "Sand Kingdom - Where the Transparent Platforms End": ("Moe-Eye",),
+            "Sand Kingdom - Jump Onto the Transparent Lift": ("Moe-Eye",),
+            "Wooded Kingdom - Elevator Escalation": ("Sherm",),
+            "Wooded Kingdom - High Up in the Cave": (("Uproot", "Fire Bro"),),
+            "Luncheon Kingdom - Lurking in the Pillar's Shadow": ("Lava Bubble",),
+            "Bowser Kingdom - Invader in Bowser's Castle": ("Goomba",),
+            "Mushroom Kingdom - Toad Defender": ("Goomba",),
+            "Mushroom Kingdom - Tussle in Tostarena: Rematch": ("Knucklotec's Fist",),
+            "Mushroom Kingdom - Struggle in Steam Gardens: Rematch": ("Uproot",),
+            "Mushroom Kingdom - Dust-Up in New Donk City: Rematch": ("Sherm",),
+            "Mushroom Kingdom - Battle in Bubblaine: Rematch": ("Gushen",),
+            "Mushroom Kingdom - Blowup at Mount Volbono: Rematch": ("Lava Bubble",),
+            "Mushroom Kingdom - Rumble in Crumbleden: Rematch": ("Yoshi",),
+        }
+        for location, captures in expectations.items():
+            with self.subTest(location=location):
+                self.assertEqual(rules[location], captures)

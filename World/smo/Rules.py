@@ -390,6 +390,10 @@ def capture_location_requirements(options: SMOOptions):
 
     # Sand
     yield "Sand Kingdom - Wandering Cactus", ("Cactus",)
+    yield "Sand Kingdom - The Invisible Maze", ("Moe-Eye",)
+    yield "Sand Kingdom - An invisible Gleam", ("Moe-Eye",)
+    yield "Sand Kingdom - Where the Transparent Platforms End", ("Moe-Eye",)
+    yield "Sand Kingdom - Jump Onto the Transparent Lift", ("Moe-Eye",)
     yield "Sand Kingdom - Underground Treasure Chest", ("Bullet Bill",)
     yield "Sand Kingdom - Fishing in the Oasis", ("Lakitu",)
     yield "Sand Kingdom - Love in the Heart of the Desert", ("Goomba",)
@@ -424,6 +428,8 @@ def capture_location_requirements(options: SMOOptions):
         yield "Wooded Kingdom - Beneath the Roots of a Moving Tree", ("Tree",)
         yield "Wooded Kingdom - Love in the Forest Ruins", ("Goomba",)
         yield "Wooded Kingdom - Elevator Blind Spot", ("Sherm",)
+        yield "Wooded Kingdom - Elevator Escalation", ("Sherm",)
+        yield "Wooded Kingdom - High Up in the Cave", (("Uproot", "Fire Bro"),)
         yield "Wooded Kingdom - Inside the Rock in the Forest", (("Coin Coffer", "Sherm"),)
         yield "Wooded Kingdom - Stretching Your Legs", ("Uproot",)
         yield "Wooded Kingdom - Behind the Rock Wall", ("Sherm",)
@@ -551,6 +557,7 @@ def capture_location_requirements(options: SMOOptions):
 
         # Luncheon
         yield "Luncheon Kingdom - Atop the Jutting Crag", ("Lava Bubble",)
+        yield "Luncheon Kingdom - Lurking in the Pillar's Shadow", ("Lava Bubble",)
         yield "Luncheon Kingdom - Golden Turnip Recipe 2", ("Lava Bubble",)
         yield "Luncheon Kingdom - Love Above the Lava", ("Goomba",)
         yield "Luncheon Kingdom - A Strong Simmer", ("Lava Bubble",)
@@ -611,6 +618,7 @@ def capture_location_requirements(options: SMOOptions):
         yield "Bowser Kingdom - Third Courtyard Outskirts", ("Spark Pylon",)
         yield "Bowser Kingdom - Stone Wall Circuit", ("Spark Pylon",)
         yield "Bowser Kingdom - Climb the Wooden Tower", ("Pokio",)
+        yield "Bowser Kingdom - Invader in Bowser's Castle", ("Goomba",)
 
         # Moon
         yield "Moon Kingdom - Under the Bowser Statue", ("Bowser statue",)
@@ -627,6 +635,13 @@ def capture_location_requirements(options: SMOOptions):
         yield "Mushroom Kingdom - Yoshi's All Filled Up!", ("Yoshi",)
         yield "Mushroom Kingdom - Yoshi's Feast in the Sea of Clouds", ("Yoshi",)
         yield "Mushroom Kingdom - Love at Peach's Castle", ("Goomba",)
+        yield "Mushroom Kingdom - Toad Defender", ("Goomba",)
+        yield "Mushroom Kingdom - Tussle in Tostarena: Rematch", ("Knucklotec's Fist",)
+        yield "Mushroom Kingdom - Struggle in Steam Gardens: Rematch", ("Uproot",)
+        yield "Mushroom Kingdom - Dust-Up in New Donk City: Rematch", ("Sherm",)
+        yield "Mushroom Kingdom - Battle in Bubblaine: Rematch", ("Gushen",)
+        yield "Mushroom Kingdom - Blowup at Mount Volbono: Rematch", ("Lava Bubble",)
+        yield "Mushroom Kingdom - Rumble in Crumbleden: Rematch", ("Yoshi",)
         yield "Picture Match Part (Mario)", ("Mini Rocket",)
         yield "Mushroom Kingdom - Picture Match: Basically Mario", ("Mini Rocket", "Picture Match Part (Mario)")
         yield "Mushroom Kingdom - Picture Match: A Stellar Mario!", ("Mini Rocket", "Picture Match Part (Mario)")
