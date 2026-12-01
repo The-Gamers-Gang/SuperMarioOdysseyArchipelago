@@ -1,0 +1,84 @@
+import asyncio
+import importlib
+from pathlib import Path
+import sys
+import types
+import unittest
+
+# Import the real packet and transport modules without the AP world registry.
+root = Path(__file__).resolve().parents[1] / "World" / "smo"
+for name, path in (("_smo_transport", root), ("_smo_transport.Connector", root / "Connector")):
+    package = types.ModuleType(name)
+    package.__path__ = [str(path)]
+    sys.modules[name] = package
+packets = importlib.import_module("_smo_transport.Connector.Packets")
+transport = importlib.import_module("_smo_transport.Connector.Transport")
+Packet, Kind = packets.Packet, packets.PacketType
+guid = bytes(range(16))
+
+
+def slot():
+    return Packet(guid, packet_type=Kind.SlotData,
+                  packet_data=[5, 16, 16, 8, 10, 20, 10, 10, 18, 3, 8, 250, 500,
+                               False, False, (), (9, 1, 8, 7)])
+
+
+def item(location):
+    return Packet(guid, packet_type=Kind.Check,
+                  packet_data=[location, packets.ItemType.Moon, 1, "", "", 0])
+
+
+class ConnectorTransportTest(unittest.IsolatedAsyncioTestCase):
+    async def test_fragmented_header_body_and_adjacent_frame(self):
+        reader = asyncio.StreamReader()
+        route = slot().serialize()
+        check = item(22).serialize()
+        pending = asyncio.create_task(transport.read_game_packet(reader))
+        reader.feed_data(route[:7])
+        await asyncio.sleep(0)
+        self.assertFalse(pending.done())
+        reader.feed_data(route[7:23])
+        await asyncio.sleep(0)
+        self.assertFalse(pending.done())
+        reader.feed_data(route[23:] + check)
+        decoded = await pending
+        self.assertEqual(decoded.packet.short_route, (9, 1, 8, 7))
+        self.assertEqual((await transport.read_game_packet(reader)).packet.location_id, 22)
+
+    async def test_eof_between_packets_vs_mid_frame(self):
+        reader = asyncio.StreamReader()
+        reader.feed_eof()
+        self.assertIsNone(await transport.read_game_packet(reader))
+        data = slot().serialize()
+        for partial in (data[:7], data[:22], data[:20]):
+            reader = asyncio.StreamReader()
+            reader.feed_data(partial)
+            reader.feed_eof()
+            with self.assertRaises(asyncio.IncompleteReadError):
+                await transport.read_game_packet(reader)
+
+    async def test_negative_size_is_not_consumed(self):
+        reader = asyncio.StreamReader()
+        saved = slot().serialize()
+        reader.feed_data(saved[:18] + b"\xff\xff" + saved)
+        with self.assertRaises(ValueError):
+            await transport.read_game_packet(reader)
+        self.assertEqual((await transport.read_game_packet(reader)).packet.short_route, (9, 1, 8, 7))
+
+    def test_slot_and_init_bypass_held_items(self):
+        first, second, route = item(22), item(17), slot()
+        init = Packet(guid, packet_type=Kind.Init)
+        queue = [first, init, second, route]
+        self.assertEqual(list(transport.take_sendable_packets(queue, False)), [init, route])
+        self.assertEqual(queue, [first, second])
+        self.assertEqual(list(transport.take_sendable_packets(queue, True)), [first, second])
+        self.assertEqual(queue, [])
+
+    def test_newly_queued_packets_remain_for_the_next_batch(self):
+        first, route = item(22), slot()
+        queue = [first]
+        batch = transport.take_sendable_packets(queue, True)
+        self.assertIs(next(batch), first)
+        queue.append(route)
+        self.assertEqual(list(batch), [])
+        self.assertEqual(queue, [route])
