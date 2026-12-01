@@ -62,7 +62,8 @@ def _install_archipelago_stubs():
     auto.World = World
     generic = _stub("worlds.generic")
     generic.__path__ = []
-    _stub("worlds.generic.Rules", set_rule=lambda *args, **kwargs: None)
+    _stub("worlds.generic.Rules", set_rule=lambda *args, **kwargs: None,
+          add_rule=lambda *args, **kwargs: None)
 
     class Component:
         def __init__(self, *args, **kwargs):
@@ -119,10 +120,12 @@ class TrackerRegenTest(unittest.TestCase):
         world.moon_counts = {"cascade": 123}
         world.early_kingdom_order = ("keep-early",)
         world.short_route = ("keep-short",)
+        world.get_locations = lambda: ()
         world.options = types.SimpleNamespace(
             counts=0,
             goal=types.SimpleNamespace(value=2, option_moon=13),
             capture_sanity=types.SimpleNamespace(value=0),
+            shop_sanity=types.SimpleNamespace(value=0),
         )
         return world
 
@@ -156,6 +159,7 @@ class TrackerRegenTest(unittest.TestCase):
         self.assertEqual(world.short_route, (10, 6))
         self.assertEqual(world.options.goal.value, 13)
         self.assertEqual(world.options.capture_sanity.value, 0)
+        self.assertTrue(world.legacy_shop_locations)
         self.assertEqual(self.calls, [(world, world.multiworld, 1)])
 
     def test_short_route_regen_restores_capture_shuffle(self):
@@ -169,6 +173,29 @@ class TrackerRegenTest(unittest.TestCase):
         self.world_module.SMOWorld.create_regions(world)
         self.assertEqual(world.short_route, (1, 7))
         self.assertEqual(world.options.capture_sanity.value, 1)
+
+    def test_full_route_regen_restores_postgame_goal_and_captures(self):
+        world = self._world({
+            "Super Mario Odyssey": {
+                "MoonCounts": {"dark": 250},
+                "Goal": 15,
+                "CaptureSanity": 1,
+            }
+        })
+        self.world_module.SMOWorld.create_regions(world)
+        self.assertEqual(world.options.goal.value, 15)
+        self.assertEqual(world.options.capture_sanity.value, 1)
+
+    def test_regen_restores_shop_mode_when_room_has_local_shops(self):
+        world = self._world({
+            "Super Mario Odyssey": {
+                "MoonCounts": {"dark": 250},
+                "ShopSanity": 3,
+            }
+        })
+        self.world_module.SMOWorld.create_regions(world)
+        self.assertEqual(world.options.shop_sanity.value, 3)
+        self.assertFalse(world.legacy_shop_locations)
 
 
 if __name__ == "__main__":
