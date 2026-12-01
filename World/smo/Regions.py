@@ -4,7 +4,7 @@ from BaseClasses import Region
 from . import world_list
 from .Options import SMOOptions
 from .Rules import CaptureRule, LUNCHEON_VOLCANO_ACCESS, MOON_WEDDING_ACCESS
-from .Locations import SMOLocation, loc_Cap, loc_Cascade, loc_Cascade_Revisit, \
+from .Locations import SMOLocation, LAKE_PAINTING_CHECK, loc_Cap, loc_Cascade, loc_Cascade_Revisit, \
     loc_Sand, loc_Lake, loc_Wooded, loc_Cloud, loc_Lost, loc_Lost_Revisit, loc_Metro, \
     loc_Snow, loc_Seaside, loc_Luncheon, loc_Ruined, loc_Bowser, loc_Moon, \
     locations_table, post_game_locations_table, loc_Dark, loc_Darker, special_locations_table, \
@@ -128,6 +128,10 @@ def create_regions(self, world, player):
             regLake.connect(regLakeInterior, "Lake Floodgate", CaptureRule(player, "Zipper"))
         else:
             create_locs(regLake, *loc_Lake)
+        if self.lake_painting:
+            create_locs(regLakeInterior, LAKE_PAINTING_CHECK)
+            painting_check = regLakeInterior.locations[-1]
+            painting_check.place_locked_item(self.create_item("Lake Power Moon"))
     world.regions.append(regLake)
     if regLakeInterior is not regLake:
         world.regions.append(regLakeInterior)

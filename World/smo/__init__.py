@@ -6,10 +6,12 @@ from .Items import item_table, SMOItem, filler_item_table, outfits, shop_items, 
     moon_item_table, moon_types, story_moons, world_list, stickers, souvenirs, capture_items, \
     location_hint_list
 from .Locations import locations_table, SMOLocation, locations_list, post_game_locations_list, \
-    special_locations_table, full_moon_locations_list, goals_table
+    special_locations_table, full_moon_locations_list, goals_table, LAKE_PAINTING_CHECK, \
+    LAKE_PAINTING_ID, LAKE_PAINTING_MOONS
 from .Options import EarlyKingdomOrder, SMOOptions
 from .KingdomOrder import (EARLY_KINGDOMS, SLOT_KEY, roll_order, validate_order,
-                           SHORT_KINGDOMS, SHORT_KEY, roll_short_route, validate_short_route)
+                           SHORT_KINGDOMS, SHORT_KEY, roll_short_route, validate_short_route,
+                           LAKE_PAINTING_SLOT_KEY, has_lake_painting_route)
 from .Rules import CaptureRule, capture_location_requirements, set_rules
 from .Regions import create_regions
 from BaseClasses import Item, ItemClassification
@@ -177,6 +179,7 @@ class SMOWorld(World):
 
     early_kingdom_order = ()
     short_route = ()
+    lake_painting = False
     legacy_shop_locations = False
 
     # Change regionals to be dependent on the option
@@ -190,7 +193,8 @@ class SMOWorld(World):
                 "shop_replace_data" : self.shop_replace_data, "coin_values" : self.coin_values,
                 "regionals" : False,
                 **({SLOT_KEY: list(self.early_kingdom_order)} if self.early_kingdom_order else {}),
-                **({SHORT_KEY: list(self.short_route)} if self.short_route else {})}
+                **({SHORT_KEY: list(self.short_route)} if self.short_route else {}),
+                **({LAKE_PAINTING_SLOT_KEY: True} if self.lake_painting else {})}
 
     def create_regions(self):
         self.moon_counts = dict(self.moon_counts)
@@ -203,6 +207,8 @@ class SMOWorld(World):
                     self.moon_counts = dict(passthrough["MoonCounts"])
                     self.early_kingdom_order = validate_order(passthrough.get("EarlyKingdomOrder", ()))
                     self.short_route = validate_short_route(passthrough.get("ShortKingdomRoute", ()))
+                    self.lake_painting = (passthrough.get(LAKE_PAINTING_SLOT_KEY) is True
+                                          and has_lake_painting_route(self.short_route))
                     self.options.goal.value = (
                         self.options.goal.option_moon if self.short_route
                         else passthrough.get("Goal", self.options.goal.value)
@@ -211,8 +217,10 @@ class SMOWorld(World):
                     self.legacy_shop_locations = passthrough.get("ShopSanity") is None
                     if not self.legacy_shop_locations:
                         self.options.shop_sanity.value = passthrough["ShopSanity"]
-        elif self.options.counts > 0:
-            self.randomize_moon_amounts()
+        else:
+            self.lake_painting = has_lake_painting_route(self.short_route)
+            if self.options.counts > 0:
+                self.randomize_moon_amounts()
         create_regions(self, self.multiworld, self.player)
         if not self.legacy_shop_locations:
             self.create_local_shop_events()
@@ -312,7 +320,7 @@ class SMOWorld(World):
 
         locations: list = []
         for location in self.get_locations():
-            if self.short_route and location.name == "Beat the Game":
+            if location.name == LAKE_PAINTING_CHECK or (self.short_route and location.name == "Beat the Game"):
                 continue
             if location.name in outfits or location.name in shop_items:
                 continue
@@ -597,15 +605,18 @@ class SMOWorld(World):
 
 
 
-        for world_id in range(len(location_hint_list)):
-            self.shine_replace_data[world_id] = {}
-            self.shine_items[world_id] = []
+        self.shine_replace_data = {world_id: {} for world_id in range(len(location_hint_list))}
+        self.shine_items = {world_id: [] for world_id in range(len(location_hint_list))}
+        self.shine_colors = {}
 
         for location in self.multiworld.get_locations(self.player):
+            ap_id = self.location_name_to_id[location.name]
+            native_ids = LAKE_PAINTING_MOONS if ap_id == LAKE_PAINTING_ID else (ap_id,)
+            item_name = location.item.name.replace("_", " ")
             for world_id in range(len(location_hint_list)):
-                if self.location_name_to_id[location.name] in location_hint_list[world_id]:
-                    if not location.item.name in self.shine_items[world_id]:
-                        self.shine_items[world_id].append(location.item.name.replace("_", " "))
+                if any(native_id in location_hint_list[world_id] for native_id in native_ids):
+                    if item_name not in self.shine_items[world_id]:
+                        self.shine_items[world_id].append(item_name)
 
         # Sort shine item lists
         for world_id in range(len(location_hint_list)):
@@ -615,7 +626,8 @@ class SMOWorld(World):
             for hint_id in range(len(location_hint_list[world_id])):
                 for key in list(location_hint_list[world_id].keys()):
                     if location_hint_list[world_id][key] == hint_id:
-                        loc_name = self.location_id_to_name[key]
+                        loc_name = (LAKE_PAINTING_CHECK if self.lake_painting and key in LAKE_PAINTING_MOONS
+                                    else self.location_id_to_name[key])
                         if loc_name in self.multiworld.regions.location_cache[self.player]:
                             location = self.multiworld.get_location(loc_name, self.player)
                             name_index : int = self.shine_items[world_id].index(location.item.name.replace("_", " "))
@@ -763,6 +775,7 @@ class SMOWorld(World):
         relevant_data["MoonCounts"] = slot_data["counts"]
         relevant_data["EarlyKingdomOrder"] = validate_order(slot_data.get(SLOT_KEY, ()))
         relevant_data["ShortKingdomRoute"] = validate_short_route(slot_data.get(SHORT_KEY, ()))
+        relevant_data[LAKE_PAINTING_SLOT_KEY] = slot_data.get(LAKE_PAINTING_SLOT_KEY) is True
         if relevant_data["ShortKingdomRoute"] and relevant_data["EarlyKingdomOrder"]:
             raise ValueError("Conflicting kingdom routes in slot data.")
         
