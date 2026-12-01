@@ -1179,9 +1179,6 @@ loc_Snow_Peace = {
 
 loc_Snow_Captures = {
     "Ty-foo": 3733,
-}
-
-loc_Snow_Captures_Peace = {
     "Shiverian Racer": 3734,
     "Cheep Cheep (Snow Kingdom)": 3735,
 }

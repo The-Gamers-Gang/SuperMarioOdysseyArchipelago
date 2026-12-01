@@ -1,4 +1,4 @@
-from worlds.generic.Rules import set_rule as apply_rule
+from worlds.generic.Rules import add_rule, set_rule as apply_rule
 from .Options import SMOOptions
 from .Logic import total_moons, count_moons
 
@@ -15,6 +15,13 @@ class CaptureRule:
 
     def item_names(self):
         return {name for group in self.groups for name in group}
+
+
+# The standard cavern route uses Sherm to open the pylon's cage, then
+# Hammer Bro and Tropical Wiggler to cross the moving platforms.
+MOON_TO_BANZAI_BILL = ("Parabones", "Sherm", "Spark Pylon", "Hammer Bro", "Tropical Wiggler")
+MOON_CAVERN_TRAVEL = (*MOON_TO_BANZAI_BILL, "Banzai Bill")
+MOON_WEDDING_ACCESS = (*MOON_CAVERN_TRAVEL, "Chargin' Chuck", "Broode's Chain Chomp")
 
 
 def set_rules(self, options : SMOOptions) -> None:
@@ -283,8 +290,11 @@ def set_rules(self, options : SMOOptions) -> None:
         self.multiworld.get_location("Darker Side - A Long Journey's End!", self.player).place_locked_item(self.create_item("Darker Side Multi-Moon"))
 
 
-    for name, captures in capture_location_requirements(options):
-        set_location_rule(name, CaptureRule(self.player, *captures))
+    if options.capture_sanity.value:
+        locations = active if active is not None else {loc.name: loc for loc in self.get_locations()}
+        for name, captures in capture_location_requirements(options):
+            if name in locations:
+                add_rule(locations[name], CaptureRule(self.player, *captures))
 
 
 def capture_location_requirements(options: SMOOptions):
@@ -296,8 +306,6 @@ def capture_location_requirements(options: SMOOptions):
     yield "Cascade Kingdom - Multi Moon Atop the Falls", (("Big Chain Chomp", "T-Rex"), "Broode's Chain Chomp")
     yield "Broode's Chain Chomp", (("Big Chain Chomp", "T-Rex"),)
 
-    #         lambda state: state.has("Chain Chomp", self.player) or state.has("T-Rex", self.player))
-    #         lambda state: state.has("Broode's Chain Chomp", self.player))
     # Sand Story
     yield "Sand Kingdom - The Hole in the Desert", ("Bullet Bill", "Knucklotec's Fist")
 
@@ -310,7 +318,7 @@ def capture_location_requirements(options: SMOOptions):
     if options.goal > options.goal.option_lake:
 
         # Metro Story
-        yield "Metro Kingdom - New Donk City's Pest Problem", ("Sherm",)
+        yield "Metro Kingdom - New Donk City's Pest Problem", ("Spark Pylon", "Sherm")
         yield "Metro Kingdom - Powering Up the Station", ("Manhole",)
 
     if options.goal > options.goal.option_metro:
@@ -320,7 +328,7 @@ def capture_location_requirements(options: SMOOptions):
         yield "Seaside Kingdom - The Glass Is Half Full!", ("Gushen",)
 
         # Snow Story
-        yield "Snow Kingdom - The Bound Bowl Grand Prix", ("Shiverian Racer",)
+        yield "Snow Kingdom - The Bound Bowl Grand Prix", ("Ty-foo", "Shiverian Racer")
 
         # Luncheon Story
         yield "Luncheon Kingdom - Under the Cheese Rocks", ("Hammer Bro",)
@@ -338,6 +346,9 @@ def capture_location_requirements(options: SMOOptions):
         yield "Bowser Kingdom - Smart Bombing", ("Pokio",)
 
         # Moon Story
+        yield "Banzai Bill", MOON_TO_BANZAI_BILL
+        yield "Chargin' Chuck", MOON_CAVERN_TRAVEL
+        yield "Bowser", MOON_WEDDING_ACCESS
         yield "Beat the Game", ("Bowser",)
 
     # Cap
@@ -345,16 +356,31 @@ def capture_location_requirements(options: SMOOptions):
     yield "Cap Kingdom - Frog-jumping from the Top Deck", ("Frog",)
     yield "Cap Kingdom - Skimming the Poison Tide", ("Paragoomba",)
     yield "Cap Kingdom - Slipping through the Poison Tide", ("Paragoomba",)
+    yield "Cap Kingdom - Searching the Frog Pond", ("Frog",)
+    yield "Cap Kingdom - Secrets of the Frog Pond", ("Frog",)
     yield "Cap Kingdom - Push-Block Peril", ("Spark Pylon",)
     yield "Cap Kingdom - Hidden Among the Push-Blocks", ("Spark Pylon",)
+    yield "Cap Kingdom - Bonnetter Blockade", ("Paragoomba",)
+    yield "Cap Kingdom - Taxi Flying Through Bonneton", ("Binoculars",)
+    yield "Cap Kingdom - Danger Sign", ("Paragoomba",)
+    yield "Cap Kingdom - Fly to the Edge of the Fog", ("Paragoomba",)
+    yield "Cap Kingdom - Hidden in a Sunken Hat", ("Paragoomba",)
+    yield "Cap Kingdom - Bird Traveling in the Fog", ("Paragoomba",)
+    yield "Cap Kingdom - Taking Notes: In the Fog", ("Paragoomba",)
     yield "Bonneton Tower Model", ("Spark Pylon", "Paragoomba")
 
     # Cascade
-    yield "Cascade Kingdom - Chomp Through the Rocks", ("Chain Chomp",)
+    yield "Cascade Kingdom - Chomp Through the Rocks", (("Chain Chomp", "T-Rex"),)
     yield "Cascade Kingdom - Dinosaur Nest: Running Wild!", ("T-Rex",)
+    yield "Cascade Kingdom - Dinosaur Nest: Big Cleanup!", ("T-Rex",)
     yield "Cascade Kingdom - Nice Shot with the Chain Chomp!", ("Chain Chomp",)
     yield "Cascade Kingdom - Very Nice Shot with the Chain Chomp!", ("Chain Chomp",)
     yield "Cascade Kingdom - Behind the Waterfall", (("Big Chain Chomp", "T-Rex"),)
+    yield "Cascade Kingdom - Above a High Cliff", (("Chain Chomp", "T-Rex"),)
+    yield "Cascade Kingdom - Sphynx Traveling to the Waterfall", ("Binoculars",)
+    yield "Cascade Kingdom - Under the Old Electrical Pole", ("T-Rex",)
+    yield "Cascade Kingdom - Under the Ground", ("T-Rex",)
+    yield "Cascade Kingdom - Inside the Busted Fossil", ("Chain Chomp",)
 
     # Sand
     yield "Sand Kingdom - Wandering Cactus", ("Cactus",)
@@ -363,6 +389,20 @@ def capture_location_requirements(options: SMOOptions):
     yield "Sand Kingdom - Love in the Heart of the Desert", ("Goomba",)
     yield "Sand Kingdom - You're Quite a Catch, Captain Toad!", ("Lakitu",)
     yield "Sand Kingdom - On the Lone Pillar", ("Bullet Bill",)
+    yield "Sand Kingdom - On the Leaning Pillar", ("Bullet Bill",)
+    yield "Sand Kingdom - Bullet Bill Breakthrough", ("Bullet Bill",)
+    yield "Sand Kingdom - Inside a Block Is a Hard Place", ("Bullet Bill",)
+    yield "Sand Kingdom - Goomba Tower Assembly", ("Goomba",)
+    yield "Sand Kingdom - The Bullet Bill Maze: Break Through!", ("Bullet Bill",)
+    yield "Sand Kingdom - The Bullet Bill Maze: Side Path", ("Bullet Bill",)
+    yield "Sand Kingdom - On Top of Stone Archway", ("Bullet Bill",)
+    yield "Sand Kingdom - On the North Pillar", ("Spark Pylon",)
+    yield "Sand Kingdom - On the Eastern Pillar", ("Bullet Bill",)
+    yield "Sand Kingdom - Love at the Edge of the Desert", ("Goomba",)
+    yield "Sand Kingdom - Colossal Ruins: Dash Jump!", ("Spark Pylon",)
+    yield "Sand Kingdom - Sinking Colossal Ruins: Hurry!", ("Spark Pylon",)
+    yield "Sand Kingdom - Through the Freezing Waterway", ("Gushen",)
+    yield "Sand Kingdom - Freezing Waterway: Hidden Room", ("Gushen",)
 
     # Change when entrance rando implemented
     yield "Sand Kingdom - Strange Neighborhood", ("Mini Rocket",)
@@ -380,6 +420,22 @@ def capture_location_requirements(options: SMOOptions):
         yield "Wooded Kingdom - Elevator Blind Spot", ("Sherm",)
         yield "Wooded Kingdom - Inside the Rock in the Forest", (("Coin Coffer", "Sherm"),)
         yield "Wooded Kingdom - Stretching Your Legs", ("Uproot",)
+        yield "Wooded Kingdom - Behind the Rock Wall", ("Sherm",)
+        yield "Wooded Kingdom - Back Way Up the Mountain", ("Uproot",)
+        yield "Wooded Kingdom - Climb the Cliff to Get the Nut", ("Uproot",)
+        yield "Wooded Kingdom - Atop a Tall Tree", ("Uproot",)
+        yield "Wooded Kingdom - Tucked Away Inside a Tunnel", ("Uproot",)
+        yield "Wooded Kingdom - Hey Out There, Captain Toad!", ("Glydon",)
+        yield "Wooded Kingdom - Flower Road Reach", ("Goomba",)
+        yield "Wooded Kingdom - Above the Clouds", ("Uproot",)
+        yield "Wooded Kingdom - Lost in the Tall Trees", (("Glydon", "Sherm"),)
+        yield "Wooded Kingdom - Looking Down on the Goombas", ("Glydon",)
+        yield "Wooded Kingdom - High Up on a Rock Wall", ("Uproot",)
+        yield "Wooded Kingdom - The Nut in the Robot Storeroom", ("Uproot",)
+        yield "Wooded Kingdom - The Nut Under the Observation Deck", ("Uproot",)
+        yield "Wooded Kingdom - Hot, Hot, Hot from the Campfire", ("Fire Bro",)
+        yield "Wooded Kingdom - I Met an Uproot!", ("Uproot",)
+        yield "Wooded Kingdom - Below Breakdown Road", ("Banzai Bill",)
 
         # Add vine sub area uproot req if trick jump not possible
         # Change when entrance rando implemented
@@ -392,6 +448,9 @@ def capture_location_requirements(options: SMOOptions):
         yield "Lake Kingdom - Lake Fishing", ("Lakitu",)
         yield "Lake Kingdom - I Met a Lake Cheep Cheep!", ("Cheep Cheep",)
         yield "Lake Kingdom - A Successful Repair Job", ("Puzzle Part (Lake Kingdom)",)
+        yield "Lake Kingdom - Taxi Flying Through Lake Lamode", ("Binoculars",)
+        yield "Lake Kingdom - Love by the Lake", ("Goomba",)
+        yield "Lake Kingdom - Waves of Poison: Hoppin' Over", ("Frog",)
 
         # Change when entrance rando implemented
         yield "Lake Kingdom - Unzip the Chasm", ("Zipper",)
@@ -402,16 +461,37 @@ def capture_location_requirements(options: SMOOptions):
 
         # Cloud
         yield "Cloud Kingdom - Picture Match: Basically a Goomba", ("Picture Match Part (Goomba)",)
+        yield "Cloud Kingdom - Picture Match: A Stellar Goomba!", ("Picture Match Part (Goomba)",)
 
         # Lost
         yield "Lost Kingdom - Soaring Over the Forgotten Isle!", ("Glydon",)
         yield "Lost Kingdom - Twist ‘n' Turn-Up Treasure", ("Tropical Wiggler",)
+        yield "Lost Kingdom - On a Tree in the Swamp", ("Tropical Wiggler",)
+        yield "Lost Kingdom - Over the Fuzzies, Above the Swamp", ("Tropical Wiggler",)
+        yield "Lost Kingdom - Moon Shards in the Jungle", ("Tropical Wiggler",)
+        yield "Lost Kingdom - Peeking Out from Under the Bridge", ("Tropical Wiggler",)
+        yield "Lost Kingdom - Get Some Rest, Captain Toad", ("Tropical Wiggler",)
+        yield "Lost Kingdom - Taxi Flying Through Forgotten Isle", ("Binoculars",)
+        yield "Lost Kingdom - I met a Tropical Wiggler!", ("Tropical Wiggler",)
+        yield "Lost Kingdom - Taking Notes: Stretch and Shrink", ("Tropical Wiggler",)
+        yield "Lost Kingdom - Stretch and Traverse the Jungle", ("Tropical Wiggler",)
+        yield "Lost Kingdom - Extremely Hot Bath", ("Lava Bubble",)
 
         # Metro
+        yield "Metro Kingdom - Bassist on Board!", ("Spark Pylon",)
+        yield "Metro Kingdom - Trumpeter on Board!", (("Pole", "Spark Pylon"),)
         yield "Metro Kingdom - Remotely Captured Car", ("RC Car",)
         yield "Metro Kingdom - RC Car Pro!", ("RC Car",)
+        yield "Metro Kingdom - RC Car Champ!", ("RC Car",)
         yield "Metro Kingdom - Rewiring the Neighborhood", ("Spark Pylon",)
         yield "Metro Kingdom - Off the Beaten Wire", ("Spark Pylon",)
+        yield "Metro Kingdom - Crossing Lines", ("Spark Pylon",)
+        yield "Metro Kingdom - One Man's Trash…", ("Bullet Bill",)
+        yield "Metro Kingdom - Mario Signs His Name", ("Letter",)
+        yield "Metro Kingdom - Sphynx in the City", ("Binoculars",)
+        yield "Metro Kingdom - Powering Up the Power Plant", ("Manhole", "Puzzle Part (Metro Kingdom)")
+        yield "Puzzle Part (Metro Kingdom)", ("Manhole",)
+        yield "Metro Kingdom - Swinging Scaffolding: Break!", ("Hammer Bro",)
 
         # Change when entrance rando implemented
         yield "Metro Kingdom - Moon Shards Under Siege", ("Taxi", "Sherm")
@@ -427,6 +507,16 @@ def capture_location_requirements(options: SMOOptions):
 
         # Seaside
         yield "Seaside Kingdom - Love by the Seaside", ("Goomba",)
+        yield "Seaside Kingdom - The Stone Pillar Seal", ("Gushen",)
+        yield "Seaside Kingdom - On the Cliff Overlooking the Beach", ("Gushen",)
+        yield "Seaside Kingdom - Ride the Jetstream", ("Gushen",)
+        yield "Seaside Kingdom - Good Job, Captain Toad!", ("Gushen",)
+        yield "Seaside Kingdom - Hurry and Stretch", ("Uproot",)
+        yield "Seaside Kingdom - Stretch on the Side Path", ("Uproot",)
+        yield "Seaside Kingdom - Rapid Ascent on Hot Spring Island", ("Gushen",)
+        yield "Seaside Kingdom - Bird Traveling Over the Ocean", ("Gushen",)
+        yield "Seaside Kingdom - Aim! Poke!", ("Pokio",)
+        yield "Seaside Kingdom - Poke! Roll!", ("Pokio",)
         yield "Seaside Kingdom - Fly Through the Narrow Valley", ("Gushen",)
         yield "Seaside Kingdom - Treasure Chest in the Narrow Valley", ("Gushen",)
         yield "Seaside Kingdom - Lighthouse Leaper", ("Glydon",)
@@ -437,15 +527,24 @@ def capture_location_requirements(options: SMOOptions):
         yield "Seaside Kingdom - Sunken Treasure in the Cloud Sea", ("Mini Rocket",)
 
         # Snow
+        yield "Snow Kingdom - The Gusty Barrier", ("Ty-foo",)
+        yield "Snow Kingdom - Atop a Blustery Arch", ("Ty-foo",)
+        yield "Shiverian Racer", ("Ty-foo",)
         yield "Snow Kingdom - Ice-Dodging Goomba Stack", ("Goomba",)
         yield "Snow Kingdom - Fishing in the Glacier!", ("Lakitu",)
         yield "Snow Kingdom - Snowline Circuit Class S", ("Shiverian Racer",)
+        yield "Snow Kingdom - Iceburn Circuit Class A", ("Shiverian Racer",)
+        yield "Snow Kingdom - Iceburn Circuit Class S", ("Shiverian Racer",)
+        yield "Snow Kingdom - Stacked-Up Ice Climb", ("Goomba",)
+        yield "Snow Kingdom - I Met a Snow Cheep Cheep!", ("Cheep Cheep (Snow Kingdom)",)
         yield "Shiverian Nesting Dolls", ("Ty-foo",)
 
         # Change when entrance rando implemented
         yield "Snow Kingdom - Blowing and Sliding", ("Ty-foo",)
 
         # Luncheon
+        yield "Luncheon Kingdom - Atop the Jutting Crag", ("Lava Bubble",)
+        yield "Luncheon Kingdom - Golden Turnip Recipe 2", ("Lava Bubble",)
         yield "Luncheon Kingdom - Love Above the Lava", ("Goomba",)
         yield "Luncheon Kingdom - A Strong Simmer", ("Lava Bubble",)
         yield "Luncheon Kingdom - An Extreme Simmer", ("Lava Bubble",)
@@ -460,14 +559,27 @@ def capture_location_requirements(options: SMOOptions):
         yield "Luncheon Kingdom - Alcove Behind the Pillars of Magma", ("Lava Bubble",)
         yield "Luncheon Kingdom - Beneath the Rolling Vegetables", ("Lava Bubble",)
         yield "Luncheon Kingdom - Golden Turnip Recipe 3", ("Hammer Bro",)
+        yield "Luncheon Kingdom - Light the Two Flames", ("Fire Bro",)
+        yield "Luncheon Kingdom - The Rooftop Lantern", ("Fire Bro", "Hammer Bro")
+        yield "Luncheon Kingdom - Diving from the Big Pot!", ("Lava Bubble",)
+        yield "Luncheon Kingdom - Taking Notes: Big Pot Swim", ("Lava Bubble",)
+        yield "Luncheon Kingdom - By the Cannon Pointed at the Big Pot", ("Lava Bubble",)
+        yield "Luncheon Kingdom - Lanterns on the Gear Steps", ("Fire Bro",)
+        yield "Luncheon Kingdom - Treasure of the Lava Islands", ("Lava Bubble",)
+        yield "Luncheon Kingdom - Flying Over the Lava Islands", ("Lava Bubble",)
         yield "Souvenir Forks", ("Hammer Bro", "Lava Bubble")
         yield "Vegetable Plate", ("Hammer Bro", "Lava Bubble")
 
         # Change when entrance rando implemented
-        yield "Luncheon Kingdom - Fork Flickin' to the Summit", ("Volbonan",)
-        yield "Luncheon Kingdom - Fork Flickin' Detour", ("Volbonan",)
+        yield "Luncheon Kingdom - Fork Flickin' to the Summit", ("Lava Bubble", "Volbonan")
+        yield "Luncheon Kingdom - Fork Flickin' Detour", ("Lava Bubble", "Volbonan")
 
     if options.goal > options.goal.option_luncheon:
+
+        # Ruined
+        yield "Ruined Kingdom - Roulette Tower: Climbed", ("Mini Rocket",)
+        yield "Ruined Kingdom - Roulette Tower: Stopped", ("Mini Rocket",)
+        yield "Ruined Kingdom - Charging Through an Army", ("Chargin' Chuck",)
 
         # Bowser
         yield "Bowser Kingdom - Stack up above the wall", ("Goomba",)
@@ -480,12 +592,48 @@ def capture_location_requirements(options: SMOOptions):
         yield "Bowser Kingdom - Jizo and the Hidden Room", ("Jizo",)
         yield "Bowser Kingdom - Behind the Big Wall", ("Spark Pylon",)
         yield "Bowser Kingdom - Taking notes: Between spinies", ("Spark Pylon",)
+        yield "Bowser Kingdom - Treasure Inside the Turret", ("Pokio",)
+        yield "Bowser Kingdom - Exterminate the Ogres!", ("Spark Pylon",)
+        yield "Bowser Kingdom - Poking Your Nose by the Great Gate", ("Pokio",)
+        yield "Bowser Kingdom - Found Behind Bars!", ("Pokio", "Spark Pylon")
+        yield "Bowser Kingdom - On Top of the Spinning Tower", ("Pokio",)
+        yield "Bowser Kingdom - Sphynx Over Bowser's Castle", ("Binoculars",)
+        yield "Bowser Kingdom - I Met a Pokio!", ("Pokio",)
+        yield "Bowser Kingdom - Behind the Tall Wall: Poke, Poke!", ("Pokio",)
+        yield "Bowser Kingdom - Inside a Block at the Gate", ("Pokio",)
+        yield "Bowser Kingdom - Third Courtyard Outskirts", ("Spark Pylon",)
+        yield "Bowser Kingdom - Stone Wall Circuit", ("Spark Pylon",)
+        yield "Bowser Kingdom - Climb the Wooden Tower", ("Pokio",)
 
         # Moon
         yield "Moon Kingdom - Under the Bowser Statue", ("Bowser statue",)
         yield "Moon Kingdom - In a Hole in the Magma", ("Parabones",)
-        yield "Moon Kingdom - Around the Barrier Wall", ("Banzai Bill",)
-        yield "Moon Kingdom - Fly to the Treasure Chest and Back", ("Banzai Bill",)
+        yield "Moon Kingdom - Around the Barrier Wall", MOON_CAVERN_TRAVEL
+        yield "Moon Kingdom - On Top of the Cannon", MOON_CAVERN_TRAVEL
+        yield "Moon Kingdom - Fly to the Treasure Chest and Back", MOON_CAVERN_TRAVEL
+        yield "Moon Kingdom - Jumping High as a Frog", ("Frog",)
+
+    if options.goal > options.goal.option_moon:
+        # Mushroom and Dark Side
+        yield "Mushroom Kingdom - Gobbling Fruit with Yoshi", ("Yoshi",)
+        yield "Mushroom Kingdom - Yoshi's Second Helping!", ("Yoshi",)
+        yield "Mushroom Kingdom - Yoshi's All Filled Up!", ("Yoshi",)
+        yield "Mushroom Kingdom - Yoshi's Feast in the Sea of Clouds", ("Yoshi",)
+        yield "Mushroom Kingdom - Love at Peach's Castle", ("Goomba",)
+        yield "Picture Match Part (Mario)", ("Mini Rocket",)
+        yield "Mushroom Kingdom - Picture Match: Basically Mario", ("Mini Rocket", "Picture Match Part (Mario)")
+        yield "Mushroom Kingdom - Picture Match: A Stellar Mario!", ("Mini Rocket", "Picture Match Part (Mario)")
+        yield "Dark Side - Yoshi Under Siege", ("Yoshi",)
+        yield "Dark Side - Fruit Feast Under Siege", ("Yoshi",)
+        yield "Dark Side - Yoshi on the Sinking Island", ("Yoshi",)
+        yield "Dark Side - Fruit Feast on the Sinking Island", ("Yoshi",)
+        yield "Dark Side - Yoshi's Magma Swamp", ("Yoshi",)
+        yield "Dark Side - Fruit Feast in the Magma Swamp!", ("Yoshi",)
+
+    if options.goal > options.goal.option_dark:
+        yield "Darker Side - A Long Journey's End!", (
+            "Lava Bubble", "Uproot", "Yoshi", "Glydon", "Volbonan", "Pokio", "Spark Pylon", "Frog"
+        )
 
 
 # for debugging purposes, you may want to visualize the layout of your world. Uncomment the following code to

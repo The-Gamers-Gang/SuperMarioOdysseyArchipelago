@@ -145,6 +145,20 @@ class SMOContext(CommonContext):
 
         self.server_msgs.append({"cmd": "ReceivedItems", "index": 0, "items": self.full_inventory})
 
+    def handle_shop_purchase(self, item_type: ItemType, shop_index: int) -> None:
+        if item_type == ItemType.Cap:
+            offset = 2500 if shop_index < 39 else 2538
+        else:
+            offset = {ItemType.Clothes: 2538, ItemType.Souvenir: 2599, ItemType.Sticker: 2582}[item_type]
+        location_id = shop_index + offset
+
+        if location_id in self.slot_data.get("local_shop_items", ()):
+            # Grant the original purchase without consuming a server inventory index.
+            self.proxy_msgs.append(Packet(guid=self.proxy_guid, packet_type=PacketType.Check,
+                                          packet_data=[shop_index, item_type, -1, "", "", 0]))
+        else:
+            self.server_msgs.append({"cmd": "LocationChecks", "locations": [location_id]})
+
     def forward_slot_data(self):
         """
         Forwards Slot Data from Archipelago Lobby connection to SMO
@@ -579,23 +593,8 @@ async def handle_proxy(reader : asyncio.StreamReader, writer : asyncio.StreamWri
                             if ctx.player_data.check_goal(shine_id):
                                 ctx.server_msgs.append({"cmd" : "StatusUpdate", "status" : ClientStatus.CLIENT_GOAL})
                                 print("Goal achieved")
-                        case 0:
-                            print(f"Got Clothes {location_id}")
-                            location_id = packet.packet.location_id + 2538
-                            ctx.server_msgs.append({"cmd": "LocationChecks", "locations": [location_id]})
-                        case 1:
-                            print(f"Got Cap {location_id}")
-                            location_id = (packet.packet.location_id + 2500) if packet.packet.location_id < 39 else (2538 + packet.packet.location_id)
-                            print(f"Got adjusted Cap {location_id}")
-                            ctx.server_msgs.append({"cmd": "LocationChecks", "locations": [location_id]})
-                        case 2:
-                            print(f"Got Souvenir {location_id}")
-                            location_id = packet.packet.location_id + 2599
-                            ctx.server_msgs.append({"cmd": "LocationChecks", "locations": [location_id]})
-                        case 3:
-                            print(f"Got Sticker {location_id}")
-                            location_id = packet.packet.location_id + 2582
-                            ctx.server_msgs.append({"cmd": "LocationChecks", "locations": [location_id]})
+                        case 0 | 1 | 2 | 3:
+                            ctx.handle_shop_purchase(packet.packet.item_type, location_id)
                         case 5:
                             print(f"Got Capture {location_id}")
                             location_id = packet.packet.location_id + 3701

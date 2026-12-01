@@ -26,8 +26,8 @@ class StorySanity(Choice):
     default = 0 # default to off
 
 class ShopSanity(Choice):
-    """Adds various shop items to the pool.
-    shuffle: shuffles outfits amongst themselves keeping them in your game."""
+    """Choose which merchandise becomes Archipelago checks. Vanilla merchandise stays local.
+    Shuffle mixes outfits among themselves. Shop Power Moons are part of the regular moon pool."""
     display_name = "Randomize Shops"
     option_shuffle = 1
     option_outfits  = 2

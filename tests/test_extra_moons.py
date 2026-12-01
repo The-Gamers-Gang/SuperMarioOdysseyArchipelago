@@ -75,6 +75,9 @@ def _install_choice_stub():
         def __init__(self, value: int):
             self.value = value
 
+        def __gt__(self, other):
+            return self.value > other
+
         @classmethod
         def from_text(cls, text: str):
             text = text.lower()

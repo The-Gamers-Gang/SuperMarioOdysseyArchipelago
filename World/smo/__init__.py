@@ -177,10 +177,14 @@ class SMOWorld(World):
 
     early_kingdom_order = ()
     short_route = ()
+    legacy_shop_locations = False
 
     # Change regionals to be dependent on the option
     def fill_slot_data(self) -> Mapping[str, Any]:
-        return {**(self.options.as_dict("goal", "colors", "capture_sanity", "death_link")), "counts" : self.moon_counts,
+        local_shop_items = [self.location_name_to_id[location.name] for location in self.get_locations()
+                            if location.is_event and (location.name in outfits or location.name in shop_items)]
+        return {**(self.options.as_dict("goal", "colors", "capture_sanity", "death_link", "shop_sanity")),
+                "local_shop_items": local_shop_items, "counts" : self.moon_counts,
                 "shine_items" : self.shine_items, "shine_replace_data" : self.shine_replace_data, "shine_colors" : self.shine_colors,
                 "shop_games" : self.shop_games, "shop_players" : self.shop_players, "shop_ap_items" : self.shop_ap_items,
                 "shop_replace_data" : self.shop_replace_data, "coin_values" : self.coin_values,
@@ -199,12 +203,34 @@ class SMOWorld(World):
                     self.moon_counts = dict(passthrough["MoonCounts"])
                     self.early_kingdom_order = validate_order(passthrough.get("EarlyKingdomOrder", ()))
                     self.short_route = validate_short_route(passthrough.get("ShortKingdomRoute", ()))
-                    if self.short_route:
-                        self.options.goal.value = self.options.goal.option_moon
-                        self.options.capture_sanity.value = passthrough.get("CaptureSanity", 0)
+                    self.options.goal.value = (
+                        self.options.goal.option_moon if self.short_route
+                        else passthrough.get("Goal", self.options.goal.value)
+                    )
+                    self.options.capture_sanity.value = passthrough.get("CaptureSanity", 0)
+                    self.legacy_shop_locations = passthrough.get("ShopSanity") is None
+                    if not self.legacy_shop_locations:
+                        self.options.shop_sanity.value = passthrough["ShopSanity"]
         elif self.options.counts > 0:
             self.randomize_moon_amounts()
         create_regions(self, self.multiworld, self.player)
+        if not self.legacy_shop_locations:
+            self.create_local_shop_events()
+
+    def create_local_shop_events(self):
+        shop_sanity = self.options.shop_sanity
+        for location in self.get_locations():
+            name = location.name
+            local_outfit = name in outfits and shop_sanity.value in (shop_sanity.option_off, shop_sanity.option_non_outfits)
+            local_merchandise = name in shop_items and shop_sanity.value in (
+                shop_sanity.option_off, shop_sanity.option_shuffle, shop_sanity.option_outfits
+            )
+            if local_outfit or local_merchandise:
+                # Keep outfit purchases in reachability logic without publishing them as AP checks.
+                location.address = None
+                item = self.create_item(name)
+                item.code = None
+                location.place_locked_item(item)
 
     def generate_early(self):
         if getattr(self.multiworld, "generation_is_fake", False):
@@ -258,10 +284,7 @@ class SMOWorld(World):
                 # some outfits for dark and darker goals not handled correctly
                 classification = ItemClassification.filler
             elif name in capture_items:
-                if self.options.goal < self.options.goal.option_dark and capture_items.index(name) < 48:
-                    classification = ItemClassification.progression
-                else:
-                    classification = ItemClassification.filler
+                classification = ItemClassification.progression
             elif name in moon_types:
                 classification = ItemClassification.progression
 
@@ -409,7 +432,7 @@ class SMOWorld(World):
         locations : list = []
 
         for location in self.get_locations():
-            if location.name in outfits or location.name in shop_items:
+            if not location.is_event and (location.name in outfits or location.name in shop_items):
                 locations += [location.name]
 
         # shops
@@ -438,29 +461,26 @@ class SMOWorld(World):
                 item = item_names.pop(random.randint(0, len(item_names) - 1))
                 self.get_location(item).place_locked_item(self.create_item(item))
 
-        # Short routes can need a capture whose original check is in an omitted kingdom.
-        short_captures = self.short_route and self.options.capture_sanity.value
-        if self.options.capture_sanity.value == self.options.capture_sanity.option_true:
-            if short_captures:
-                active = {location.name for location in self.get_locations()}
-                captures = active.intersection(capture_items)
-                for name, requirements in capture_location_requirements(self.options):
-                    if name in active:
-                        captures.update(CaptureRule(self.player, *requirements).item_names())
+        if self.options.capture_sanity.value:
+            active = {location.name for location in self.get_locations()}
+            captures = active.intersection(capture_items)
+            # An active check can need an unlock from an omitted kingdom or a later goal.
+            for name, requirements in capture_location_requirements(self.options):
+                if name in active:
+                    captures.update(CaptureRule(self.player, *requirements).item_names())
+            if self.short_route:
                 for region in self.multiworld.get_regions(self.player):
                     for entrance in region.exits:
                         if isinstance(entrance.access_rule, CaptureRule):
                             captures.update(entrance.access_rule.item_names())
-                inventory = self.options.start_inventory.value
-                pool.extend(name for name in capture_items if name in captures and not inventory.get(name))
-            else:
-                pool.extend(location.name for location in self.get_locations()
-                            if location.name in capture_items
-                            and location.name not in self.multiworld.early_items[self.player])
+            inventory = self.options.start_inventory.value
+            early_items = self.multiworld.early_items[self.player]
+            pool.extend(name for name in capture_items
+                        if name in captures and not inventory.get(name) and name not in early_items)
 
         # Remove start_inventory items from pool
         for start_item in self.options.start_inventory:
-            if short_captures and start_item in capture_items:
+            if self.options.capture_sanity.value and start_item in capture_items:
                 continue
             for num in range(self.options.start_inventory[start_item]):
                 pool.remove(start_item)
@@ -674,11 +694,7 @@ class SMOWorld(World):
                     if self.location_name_to_id[location.name] < 1168:
                         self.shine_colors[self.location_name_to_id[location.name]] = self.random.randint(0,30)
 
-        self.shop_replace_data["caps"] = {}
-        self.shop_replace_data["clothes"] = {}
-        self.shop_replace_data["stickers"] = {}
-        self.shop_replace_data["souvenirs"] = {}
-        self.shop_replace_data["moons"] = {}
+        self.shop_replace_data = {category: {} for category in ("caps", "clothes", "stickers", "souvenirs", "moons")}
         self.shop_games = []
         self.shop_players = []
         self.shop_ap_items = []
@@ -754,6 +770,7 @@ class SMOWorld(World):
         relevant_data["Goal"] = slot_data["goal"]
         relevant_data["Colors"] = slot_data["colors"]
         relevant_data["CaptureSanity"] = slot_data["capture_sanity"]
+        relevant_data["ShopSanity"] = slot_data.get("shop_sanity")
         
         # Parse shine data structures (for hint system)
         relevant_data["ShineItems"] = slot_data["shine_items"]

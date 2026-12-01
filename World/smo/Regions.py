@@ -3,7 +3,7 @@ from .KingdomOrder import EARLY_KINGDOMS, SHORT_KINGDOMS
 from BaseClasses import Region
 from . import world_list
 from .Options import SMOOptions
-from .Rules import CaptureRule
+from .Rules import CaptureRule, MOON_WEDDING_ACCESS
 from .Locations import SMOLocation, loc_Cap, loc_Cascade, loc_Cascade_Revisit, \
     loc_Sand, loc_Lake, loc_Wooded, loc_Cloud, loc_Lost, loc_Lost_Revisit, loc_Metro, \
     loc_Snow, loc_Seaside, loc_Luncheon, loc_Ruined, loc_Bowser, loc_Moon, \
@@ -22,7 +22,7 @@ from .Locations import SMOLocation, loc_Cap, loc_Cascade, loc_Cascade_Revisit, \
     loc_Wooded_Captures, loc_Wooded_Captures_Post_Story1, loc_Wooded_Captures_Postgame, \
     loc_Lake_Captures, loc_Cloud_Captures, loc_Lost_Captures, loc_Metro_Captures, \
     loc_Metro_Captures_Postgame, loc_Seaside_Captures, loc_Snow_Captures, \
-    loc_Snow_Captures_Peace, loc_Luncheon_Captures, loc_Luncheon_Captures_Post_Cheese_Rocks, \
+    loc_Luncheon_Captures, loc_Luncheon_Captures_Post_Cheese_Rocks, \
     loc_Bowser_Captures, loc_Bowser_Captures_Post_Bombing, loc_Moon_Captures, \
     loc_Moon_Cave_Captures, loc_Mushroom_Captures, loc_Cascade_Peace, loc_Moon_Outfit, loc_Night_Metro, \
     loc_Cascade_Full, loc_Sand_Full
@@ -231,7 +231,9 @@ def create_regions(self, world, player):
 
     # Moon
     regMoon = Region("Moon", player, world, "Moon Kingdom")
-    if self.options.goal > self.options.goal.option_moon or self.options.capture_sanity.value == self.options.capture_sanity.option_true:
+    if self.options.goal > self.options.goal.option_moon or (
+        self.options.goal == self.options.goal.option_moon and self.options.capture_sanity.value
+    ):
         create_locs(regMoon, *loc_Moon.keys())
     world.regions.append(regMoon)
     regMoonOutfit = Region("Moon Gift Outfit", player, world, "Moon Gift Outfit")
@@ -389,7 +391,6 @@ def create_regions(self, world, player):
     regMetroPostGameCaptures = Region("Metro Post Game Captures", player, world, "Captures")
     regSeasideCaptures = Region("Seaside Captures", player, world, "Captures")
     regSnowCaptures = Region("Snow Captures", player, world, "Captures")
-    regSnowPeaceCaptures = Region("Snow Peace Captures", player, world, "Captures")
     regLuncheonCaptures = Region("Luncheon Captures", player, world, "Captures")
     regLuncheonPostCheeseRocksCaptures = Region("Luncheon Post Cheese Rocks Captures", player, world, "Captures")
     regBowserCaptures = Region("Bowser Captures", player, world, "Captures")
@@ -408,6 +409,8 @@ def create_regions(self, world, player):
         if self.options.goal > self.options.goal.option_sand:
             create_locs(regSandPeaceCaptures, *loc_Sand_Captures_Peace)
             create_locs(regLakeCaptures, *loc_Lake_Captures)
+
+        if self.options.goal > self.options.goal.option_lake:
             create_locs(regWoodedCaptures, *loc_Wooded_Captures)
             create_locs(regWoodedStory1Captures, *loc_Wooded_Captures_Post_Story1)
             create_locs(regCloudCaptures, *loc_Cloud_Captures)
@@ -417,7 +420,6 @@ def create_regions(self, world, player):
         if self.options.goal > self.options.goal.option_metro:
             create_locs(regSeasideCaptures, *loc_Seaside_Captures)
             create_locs(regSnowCaptures, *loc_Snow_Captures)
-            create_locs(regSnowPeaceCaptures, *loc_Snow_Captures_Peace)
             create_locs(regLuncheonCaptures, *loc_Luncheon_Captures)
             create_locs(regLuncheonPostCheeseRocksCaptures, *loc_Luncheon_Captures_Post_Cheese_Rocks)
 
@@ -446,7 +448,6 @@ def create_regions(self, world, player):
         world.regions.append(regMetroCaptures)
         world.regions.append(regSeasideCaptures)
         world.regions.append(regSnowCaptures)
-        world.regions.append(regSnowPeaceCaptures)
         world.regions.append(regLuncheonCaptures)
         world.regions.append(regLuncheonPostCheeseRocksCaptures)
         world.regions.append(regBowserCaptures)
@@ -466,10 +467,10 @@ def create_regions(self, world, player):
                                 CaptureRule(player, "Uproot", "Sherm"))
         regLost.connect(regNightMetro, "Night Metro Enter",
                          lambda state: count_moons(self, state, "Lost", player) >= self.moon_counts["lost"] and state.has("Spark Pylon", player))
-        regNightMetro.connect(regMetro, "Metro Enter", CaptureRule(player, "Sherm"))
+        regNightMetro.connect(regMetro, "Metro Enter", CaptureRule(player, "Spark Pylon", "Sherm"))
 
         regMetro.connect(regMetroSewer, "Metro Sewer", CaptureRule(player, "Manhole"))
-        regSnow.connect(regSnowPeace, "Snow World Peace", CaptureRule(player, "Shiverian Racer"))
+        regSnow.connect(regSnowPeace, "Snow World Peace", CaptureRule(player, "Ty-foo", "Shiverian Racer"))
         regSeaside.connect(regSeasidePeace, "Seaside World Peace", CaptureRule(player, "Gushen"))
         regLuncheonCheese.connect(regMushroomLuncheon, "Luncheon Mushroom Painting", CaptureRule(player, "Lava Bubble"))
         regLuncheonSpewart.connect(regLuncheonCheese, "Luncheon Meat Plateau",
@@ -482,7 +483,7 @@ def create_regions(self, world, player):
 
         regBowserBombing.connect(regBowserMecha, "Bowser Mecha Fight")
 
-        regMoon.connect(regPostMoon, "Post Moon", CaptureRule(player, "Bowser"))
+        regMoon.connect(regPostMoon, "Post Moon", CaptureRule(player, *MOON_WEDDING_ACCESS, "Bowser"))
 
     else:
         regCascade.connect(regCascadePeace)
@@ -623,7 +624,6 @@ def create_regions(self, world, player):
     regMetro.connect(regMetroCaptures)
     regSeaside.connect(regSeasideCaptures)
     regSnow.connect(regSnowCaptures)
-    regSnowPeace.connect(regSnowPeaceCaptures)
     regLuncheon.connect(regLuncheonCaptures)
     regLuncheonCheese.connect(regLuncheonPostCheeseRocksCaptures)
     regBowser.connect(regBowserCaptures)
