@@ -22,6 +22,7 @@ class CaptureRule:
 MOON_TO_BANZAI_BILL = ("Parabones", "Sherm", "Spark Pylon", "Hammer Bro", "Tropical Wiggler")
 MOON_CAVERN_TRAVEL = (*MOON_TO_BANZAI_BILL, "Banzai Bill")
 MOON_WEDDING_ACCESS = (*MOON_CAVERN_TRAVEL, "Chargin' Chuck", "Broode's Chain Chomp")
+LUNCHEON_VOLCANO_ACCESS = ("Lava Bubble", "Volbonan", "Meat")
 
 
 def set_rules(self, options : SMOOptions) -> None:
@@ -308,10 +309,12 @@ def capture_location_requirements(options: SMOOptions):
 
     # Sand Story
     yield "Sand Kingdom - The Hole in the Desert", ("Bullet Bill", "Knucklotec's Fist")
+    yield "Knucklotec's Fist", ("Bullet Bill",)
 
     if options.goal > options.goal.option_lake:
 
         # Wooded Story
+        yield "Wooded Kingdom - Road to Sky Garden", ("Uproot",)
         yield "Wooded Kingdom - Path to the Secret Flower Field", ("Sherm",)
         yield "Wooded Kingdom - Defend the Secret Flower Field!", ("Uproot", "Sherm")
 
@@ -331,9 +334,11 @@ def capture_location_requirements(options: SMOOptions):
         yield "Snow Kingdom - The Bound Bowl Grand Prix", ("Ty-foo", "Shiverian Racer")
 
         # Luncheon Story
+        yield "Luncheon Kingdom - The Broodals Are After Some Cookin'", ("Lava Bubble",)
         yield "Luncheon Kingdom - Under the Cheese Rocks", ("Hammer Bro",)
-        yield "Luncheon Kingdom - Climb Up the Cascading Magma", ("Lava Bubble",)
-        yield "Luncheon Kingdom - Big Pot on the Volcano: Dive In!", ("Meat",)
+        yield "Luncheon Kingdom - Climb Up the Cascading Magma", LUNCHEON_VOLCANO_ACCESS
+        yield "Luncheon Kingdom - Big Pot on the Volcano: Dive In!", ("Volbonan", "Meat")
+        yield "Meat", ("Volbonan",)
         yield "Luncheon Kingdom - Cookatiel Showdown!", ("Lava Bubble",)
 
     if options.goal > options.goal.option_luncheon:
@@ -342,6 +347,7 @@ def capture_location_requirements(options: SMOOptions):
         yield "Ruined Kingdom - Battle with the Lord of Lightning!", ("Spark Pylon",)
 
         # Bowser Story
+        yield "Pokio", ("Spark Pylon",)
         yield "Bowser Kingdom - Infiltrate Bowser's Castle!", ("Spark Pylon",)
         yield "Bowser Kingdom - Smart Bombing", ("Pokio",)
 
@@ -451,6 +457,7 @@ def capture_location_requirements(options: SMOOptions):
         yield "Lake Kingdom - Taxi Flying Through Lake Lamode", ("Binoculars",)
         yield "Lake Kingdom - Love by the Lake", ("Goomba",)
         yield "Lake Kingdom - Waves of Poison: Hoppin' Over", ("Frog",)
+        yield "Lake Kingdom - Waves of Poison: Hop to It!", ("Frog",)
 
         # Change when entrance rando implemented
         yield "Lake Kingdom - Unzip the Chasm", ("Zipper",)
@@ -556,7 +563,7 @@ def capture_location_requirements(options: SMOOptions):
         yield "Luncheon Kingdom - Magma Narrow Path", ("Lava Bubble",)
         yield "Luncheon Kingdom - Crossing to the Magma", ("Lava Bubble",)
         yield "Luncheon Kingdom - Treasure Beneath the Cheese Rocks", ("Hammer Bro",)
-        yield "Luncheon Kingdom - Alcove Behind the Pillars of Magma", ("Lava Bubble",)
+        yield "Luncheon Kingdom - Alcove Behind the Pillars of Magma", LUNCHEON_VOLCANO_ACCESS
         yield "Luncheon Kingdom - Beneath the Rolling Vegetables", ("Lava Bubble",)
         yield "Luncheon Kingdom - Golden Turnip Recipe 3", ("Hammer Bro",)
         yield "Luncheon Kingdom - Light the Two Flames", ("Fire Bro",)
