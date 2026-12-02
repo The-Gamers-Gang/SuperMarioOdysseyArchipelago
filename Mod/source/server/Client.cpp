@@ -2927,7 +2927,7 @@ const char* Client::getShineReplacementText()
 
     if (curReplaceText.shineItemNameIndex == 255)
     {
-        setMessage(2, "Invalid shine item name index");
+        // The APWorld uses 255 for moons with no reward in this seed.
         return sInstance->recentShine->curShineInfo->mShineLabel.cstr();
     } else {
         return sInstance->shineItemNames[curReplaceText.shineItemNameIndex].cstr();
