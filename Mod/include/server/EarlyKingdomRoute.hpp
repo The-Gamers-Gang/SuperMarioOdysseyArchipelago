@@ -41,9 +41,11 @@ inline int next(const Order& order, int from, const char* nativeTarget) {
 }
 // Distinct wire marker separates shortened routes from the legacy 3-byte suffix.
 constexpr std::uint8_t ShortMarker = 255;
+constexpr std::uint8_t PermitMarker = 254;
 struct ShortOrder {
     std::array<std::uint8_t, 9> ids{};
     std::size_t count = 0;
+    bool permits = false;
 };
 constexpr int Cloud = 5, Lost = 6, Metro = 7, Seaside = 8, Snow = 9,
               Luncheon = 10, Ruined = 11, Bowser = 12, Moon = 13;
@@ -59,6 +61,17 @@ inline bool validShort(const ShortOrder& order) {
         mask |= 1u << id;
     }
     return true;
+}
+
+inline ShortOrder decodeShortRoute(const std::uint8_t* suffix, int size) {
+    ShortOrder route{};
+    if (size < 2 || size > static_cast<int>(route.ids.size() + 1)
+            || (suffix[0] != ShortMarker && suffix[0] != PermitMarker))
+        return {};
+    route.count = size - 1;
+    route.permits = suffix[0] == PermitMarker;
+    for (std::size_t i = 0; i < route.count; ++i) route.ids[i] = suffix[i + 1];
+    return validShort(route) ? route : ShortOrder{};
 }
 inline const char* shortHome(int id) {
     switch (id) {
@@ -148,6 +161,7 @@ struct ShortGlobeProgress {
     std::uint32_t visited;
     std::uint32_t unlocked;
     bool canDepartCurrent;  // Native story/ship and the AP quota have both passed.
+    std::uint32_t permits = 0;
 };
 
 inline bool hasWorld(std::uint32_t mask, int world) {
@@ -163,6 +177,16 @@ inline GlobeChoice shortGlobeChoice(const ShortOrder& route, const ShortGlobePro
     const int target = shortRoutePosition(route, destination);
     if (target < 0 || current < 0) return GlobeChoice::Blocked;
     if (target == current) return GlobeChoice::Current;
+
+    if (route.permits) {
+        if (destination == Cap) return GlobeChoice::Revisit;
+        if (destination == Moon) {
+            if (hasWorld(progress.visited & progress.unlocked, Moon)) return GlobeChoice::Revisit;
+            return progress.currentWorld == Bowser && progress.canDepartCurrent
+                ? GlobeChoice::Next : GlobeChoice::Blocked;
+        }
+        return hasWorld(progress.permits, destination) ? GlobeChoice::Revisit : GlobeChoice::Blocked;
+    }
 
     int frontier = current;
     const auto available = progress.visited & progress.unlocked;
@@ -181,7 +205,7 @@ inline GlobeChoice shortGlobeChoice(const ShortOrder& route, const ShortGlobePro
 inline bool allowsShortCapReturn(const ShortOrder& route, int current, int selected,
                                   bool capVisited, bool capUnlocked) {
     return selected == Cap && shortRoutePosition(route, current) > 0 &&
-           capVisited && capUnlocked;
+           (route.permits || (capVisited && capUnlocked));
 }
 
 struct ShortGlobeMenu {

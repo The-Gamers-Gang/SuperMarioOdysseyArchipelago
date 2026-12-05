@@ -125,23 +125,22 @@ class MiscTrickLogic(Choice):
 
     default = 0  # default to off
 
-class EarlyKingdomOrder(Choice):
-    """Experimental: shuffle Cascade, Sand and Lake per seed. Cap and Wooded onward
-    stay fixed. Requires the matching experimental connector and game mod."""
-    display_name = "Early Kingdom Order"
-    option_vanilla = 0
-    option_shuffle = 1
-    default = 0
-
-
 class KingdomsBeforeBowser(Range):
     """Experimental Moon goal: choose exactly this many intermediate kingdoms.
-    Zero preserves the existing route option. Cap, Bowser and Moon are fixed.
+    Zero uses regular kingdom progression. Cap, Bowser and Moon are fixed.
     Cloud and Ruined are excluded from the initial experimental pool."""
     display_name = "Kingdoms Before Bowser"
     range_start = 0
     range_end = 9
     default = 0
+
+
+class KingdomPermits(Toggle):
+    """Use permits for intermediate kingdom travel on a short Moon route.
+    Start with the first kingdom's permit and shuffle the other selected permits.
+    Combine the selected kingdoms' moon quotas into one quota to reach Bowser.
+    Requires the matching game mod and connector."""
+    display_name = "Kingdom Permits"
 
 
 class SMODeathLink(DeathLink):
@@ -150,8 +149,8 @@ class SMODeathLink(DeathLink):
 @dataclass
 class SMOOptions(PerGameCommonOptions):
     goal: Goal
-    early_kingdom_order: EarlyKingdomOrder
     kingdoms_before_bowser: KingdomsBeforeBowser
+    kingdom_permits: KingdomPermits
     story : StorySanity
     extra_moons : ExtraMoons
     shop_sanity : ShopSanity

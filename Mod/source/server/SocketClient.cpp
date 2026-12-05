@@ -110,7 +110,9 @@ nn::Result SocketClient::init(const char* ip, u16 port) {
 
     // send init packet to server once we connect (an issue with the server prevents this from working properly, waiting for a fix to implement)
     
-    PlayerConnect initPacket;
+    static_assert(sizeof(PlayerConnect) - sizeof(Packet) == 38);
+    static_assert(sizeof(PermitConnect) - sizeof(Packet) == 39);
+    PermitConnect initPacket;
     initPacket.mUserID = Client::getClientId();
     strcpy(initPacket.clientName, Client::getUsername().cstr());
 

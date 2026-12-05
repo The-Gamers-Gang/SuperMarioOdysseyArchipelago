@@ -1,5 +1,5 @@
 import typing
-from .KingdomOrder import EARLY_KINGDOMS, SHORT_KINGDOMS
+from .KingdomOrder import EARLY_KINGDOMS, SHORT_KINGDOMS, PERMIT_NAMES, permit_bowser_quota
 from BaseClasses import Region
 from . import world_list
 from .Options import SMOOptions
@@ -131,6 +131,10 @@ def create_regions(self, world, player):
         if self.lake_painting:
             create_locs(regLakeInterior, LAKE_PAINTING_CHECK)
             painting_check = regLakeInterior.locations[-1]
+            if self.kingdom_permits:
+                # The stock game can select either destination.
+                painting_check.access_rule = lambda state: state.has_all(
+                    (PERMIT_NAMES[2], PERMIT_NAMES[10]), player)
             painting_check.place_locked_item(self.create_item("Lake Power Moon"))
     world.regions.append(regLake)
     if regLakeInterior is not regLake:
@@ -709,17 +713,35 @@ def create_regions(self, world, player):
         start = Region("Menu", player, world, "Cap Kingdom")
         world.regions.append(start)
         start.connect(regCap, "Short Route Cap")
-        regCap.connect(entries[selected[0]], "Short Route First Kingdom")
-        for source, destination in zip(selected, [*selected[1:], "Bowser"]):
-            def can_depart(state, kingdom=source):
-                return count_moons(self, state, kingdom, player) >= self.moon_counts[kingdom.lower()]
+        if self.kingdom_permits:
+            first_permit = PERMIT_NAMES[self.short_route[0]]
+            regCap.connect(entries[selected[0]], "Short Route First Kingdom",
+                           lambda state: state.has(first_permit, player))
+            globe = Region("Odyssey Globe", player, world)
+            world.regions.append(globe)
+            for world_id, name in zip(self.short_route, selected):
+                exits[name].connect(globe, f"{name} to Odyssey Globe")
+                globe.connect(entries[name], f"Permit to {name}",
+                              lambda state, permit=PERMIT_NAMES[world_id]: state.has(permit, player))
+            globe.connect(regCap, "Return to Cap")
+            quota = permit_bowser_quota(self.short_route, self.moon_counts)
+            globe.connect(regBowser, "Pooled Moon Quota to Bowser",
+                          lambda state: sum(count_moons(self, state, kingdom, player)
+                                            for kingdom in selected) >= quota)
+            if self.options.capture_sanity.value:
+                globe.connect(regCapRevisitCaptures, "Short Route Cap Capture Revisit")
+        else:
+            regCap.connect(entries[selected[0]], "Short Route First Kingdom")
+            for source, destination in zip(selected, [*selected[1:], "Bowser"]):
+                def can_depart(state, kingdom=source):
+                    return count_moons(self, state, kingdom, player) >= self.moon_counts[kingdom.lower()]
 
-            exits[source].connect(
-                entries[destination], f"Short Route {source} to {destination}", can_depart
-            )
-            if source == selected[0] and self.options.capture_sanity.value:
-                # The opening scenario does not have the Cap revisit capture.
-                exits[source].connect(regCapRevisitCaptures, "Short Route Cap Capture Revisit", can_depart)
+                exits[source].connect(
+                    entries[destination], f"Short Route {source} to {destination}", can_depart
+                )
+                if source == selected[0] and self.options.capture_sanity.value:
+                    # The opening scenario does not have the Cap revisit capture.
+                    exits[source].connect(regCapRevisitCaptures, "Short Route Cap Capture Revisit", can_depart)
         # Lock the real final check and make AP's fill prove that it is reachable.
         world.get_location("Beat the Game", player).place_locked_item(self.create_item("Beat the Game"))
         world.completion_condition[player] = lambda state: state.has("Beat the Game", player)

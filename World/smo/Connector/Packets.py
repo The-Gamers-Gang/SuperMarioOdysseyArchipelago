@@ -1,4 +1,4 @@
-from ..KingdomOrder import validate_order, validate_short_route, SHORT_MARKER
+from ..KingdomOrder import validate_order, validate_short_route, SHORT_MARKER, PERMIT_MARKER, PERMIT_PROTOCOL
 from enum import Enum
 from ctypes import c_short as short, c_ushort as ushort, c_byte as sbyte, c_ubyte as byte, c_byte, c_ubyte
 from math import trunc
@@ -26,6 +26,7 @@ class PacketType(Enum):
     ShopReplace : short = 19
     ShineReplace : short = 20
     ShineColor : short = 21
+    PermitState : short = 24
     #UDPInit : short = 26
     #HolePunch : short = 27
 
@@ -200,7 +201,7 @@ class SlotDataPacket:
     captures : bool
     SIZE : short = 28
 
-    def __init__(self, packet_bytes : bytearray = None, cascade : int = None, sand : int = None, wooded : int = None, lake : int = None, lost : int = None, metro : int = None, seaside : int = None, snow : int = None, luncheon : int = None, ruined : int = None, bowser : int = None, dark : int = None, darker : int = None,  regionals : bool = None, captures : bool = None, early_order=(), short_route=()):
+    def __init__(self, packet_bytes : bytearray = None, cascade : int = None, sand : int = None, wooded : int = None, lake : int = None, lost : int = None, metro : int = None, seaside : int = None, snow : int = None, luncheon : int = None, ruined : int = None, bowser : int = None, dark : int = None, darker : int = None,  regionals : bool = None, captures : bool = None, early_order=(), short_route=(), kingdom_permits=False):
         if packet_bytes is not None:
             self.deserialize(packet_bytes)
         else:
@@ -221,13 +222,17 @@ class SlotDataPacket:
             self.captures = captures
             self.early_order = validate_order(early_order)
             self.short_route = validate_short_route(short_route)
+            self.kingdom_permits = kingdom_permits
             if self.early_order and self.short_route:
                 raise ValueError("Conflicting kingdom routes.")
+            if self.kingdom_permits and not self.short_route:
+                raise ValueError("Kingdom Permits requires a short route.")
             self.SIZE = self.BASE_SIZE + len(self.route_bytes())
 
     def route_bytes(self):
         if self.short_route:
-            return bytes((SHORT_MARKER, *self.short_route))
+            marker = PERMIT_MARKER if self.kingdom_permits else SHORT_MARKER
+            return bytes((marker, *self.short_route))
         return bytes(self.early_order)
 
     def serialize(self) -> bytearray:
@@ -301,7 +306,8 @@ class SlotDataPacket:
         suffix = list(data[self.BASE_SIZE:])
         self.early_order = ()
         self.short_route = ()
-        if suffix and suffix[0] == SHORT_MARKER:
+        self.kingdom_permits = bool(suffix and suffix[0] == PERMIT_MARKER)
+        if suffix and suffix[0] in (SHORT_MARKER, PERMIT_MARKER):
             self.short_route = validate_short_route(suffix[1:])
             if not self.short_route:
                 raise ValueError("Empty short kingdom route.")
@@ -311,6 +317,15 @@ class SlotDataPacket:
         if len(data) != self.SIZE:
             raise ValueError("Bad SlotData packet size.")
 
+
+class PermitStatePacket:
+    SIZE = 2
+
+    def __init__(self, mask):
+        self.mask = mask
+
+    def serialize(self):
+        return self.mask.to_bytes(self.SIZE, "little")
 
 
 
@@ -553,6 +568,7 @@ class ConnectPacket:
     connection_type : ConnectionType
 
     def __init__(self, packet_bytes : bytearray = None , connection_type : ConnectionType = ConnectionType.Connect):
+        self.supports_permits = False
         if packet_bytes:
             self.deserialize(packet_bytes)
         else:
@@ -569,6 +585,8 @@ class ConnectPacket:
             data = bytearray(data)
 
         self.connection_type = ConnectionType(int.from_bytes(data[0:4],"little"))
+        # Native PlayerConnect sends a four-byte type, u16 player limit, and 32-byte name.
+        self.supports_permits = data[38:] == bytes((PERMIT_PROTOCOL,))
 
 class DisconnectPacket:
     # Empty Packet just to signal disconnect
@@ -655,7 +673,10 @@ class Packet:
                         snow=packet_data[7], luncheon=packet_data[8], ruined=packet_data[9], bowser=packet_data[10],
                         dark=packet_data[11], darker=packet_data[12], regionals=packet_data[13], captures=packet_data[14],
                         early_order=packet_data[15] if len(packet_data) > 15 else (),
-                        short_route=packet_data[16] if len(packet_data) > 16 else ())
+                        short_route=packet_data[16] if len(packet_data) > 16 else (),
+                        kingdom_permits=packet_data[17] if len(packet_data) > 17 else False)
+                case PacketType.PermitState:
+                    self.packet = PermitStatePacket(packet_data[0])
                 case PacketType.ArchipelagoChat:
                     self.packet = ChatMessagePacket(messages=packet_data[0])
                 case PacketType.Check:
@@ -683,7 +704,11 @@ class Packet:
     def deserialize(self, data : bytes | bytearray) -> None:
         match self.header.packet_type:
             case PacketType.Connect:
-                self.packet = ConnectPacket()
+                self.packet = ConnectPacket(packet_bytes=data)
+            case PacketType.PermitState:
+                if len(data) != PermitStatePacket.SIZE:
+                    raise ValueError("Bad PermitState packet size.")
+                self.packet = PermitStatePacket(int.from_bytes(data, "little"))
             # case PacketType.Command:
             #     self.packet = CommandP()
             case PacketType.Check:

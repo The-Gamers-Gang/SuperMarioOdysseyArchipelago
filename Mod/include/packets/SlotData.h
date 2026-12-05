@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include "Packet.h"
 
 struct PACKED SlotData : Packet {
@@ -22,4 +23,8 @@ struct PACKED SlotData : Packet {
     ushort darker = 0;
     bool regionals = false;
     bool captures = false;
+};
+
+struct PACKED PermitState : Packet {
+    std::uint16_t mask;
 };

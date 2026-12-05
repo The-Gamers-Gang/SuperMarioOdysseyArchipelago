@@ -10,3 +10,8 @@ struct PACKED PlayerConnect : Packet {
     u16 maxPlayerCount = USHRT_MAX;
     char clientName[COSTUMEBUFSIZE] = {};
 };
+
+struct PACKED PermitConnect : PlayerConnect {
+    PermitConnect() { mPacketSize = sizeof(PermitConnect) - sizeof(Packet); }
+    std::uint8_t permitProtocol = 1;
+};

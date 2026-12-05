@@ -8,6 +8,21 @@
 namespace {
 enum class GlobeQuery { UnlockedCount, UnlockedId, NextCount, NextId };
 
+EarlyKingdomRoute::ShortGlobeProgress globeProgress(
+        GameDataHolderAccessor accessor, const EarlyKingdomRoute::ShortOrder& route) {
+    using namespace EarlyKingdomRoute;
+    const auto* file = accessor.mData->mGameDataFile;
+    ShortGlobeProgress progress{file->mCurWorldID, 0, 0,
+        GameDataFunction::isUnlockedNextWorld(accessor), Client::getKingdomPermitMask()};
+    for (int pos = 0; pos <= static_cast<int>(route.count) + 2; ++pos) {
+        const int world = shortRouteWorldAt(route, pos);
+        const std::uint32_t bit = std::uint32_t{1} << world;
+        if (file->isAlreadyGoWorld(world)) progress.visited |= bit;
+        if (GameDataFunction::isUnlockedWorld(accessor, world)) progress.unlocked |= bit;
+    }
+    return progress;
+}
+
 template <GlobeQuery query>
 int globeFrom(const al::Scene* scene, int index = 0) {
     using namespace EarlyKingdomRoute;
@@ -18,15 +33,7 @@ int globeFrom(const al::Scene* scene, int index = 0) {
             const auto* file = accessor.mData->mGameDataFile;
             const int current = file->mCurWorldID;
             if (shortRoutePosition(route, current) >= 0) {
-                ShortGlobeProgress progress{current, 0, 0,
-                    GameDataFunction::isUnlockedNextWorld(accessor)};
-                for (int pos = 0; pos <= static_cast<int>(route.count) + 2; ++pos) {
-                    const int world = shortRouteWorldAt(route, pos);
-                    const std::uint32_t bit = std::uint32_t{1} << world;
-                    if (file->isAlreadyGoWorld(world)) progress.visited |= bit;
-                    if (GameDataFunction::isUnlockedWorld(accessor, world))
-                        progress.unlocked |= bit;
-                }
+                const auto progress = globeProgress(accessor, route);
                 const auto menu = shortGlobeMenu(route, progress);
                 if constexpr (query == GlobeQuery::UnlockedCount) {
                     Logger::log("Short globe: world=%d visited=%x unlocked=%x paid=%d count=%d next=%d\n",
@@ -124,11 +131,17 @@ void shortGlobeRecordDecision(al::LiveActor* rocket, int selected) {
             const int current = file->mCurWorldID;
             const int from = shortRoutePosition(route, current);
             const int to = shortRoutePosition(route, selected);
-            // The globe already applies AP quota before offering a first visit.
-            // Retain only a real route neighbor or a visited/unlocked revisit.
-            if (from >= 0 && to >= 0 && from != to
+            bool allowed = false;
+            if (route.permits) {
+                const auto choice = shortGlobeChoice(route, globeProgress(accessor, route), selected);
+                allowed = choice == GlobeChoice::Next || choice == GlobeChoice::Revisit;
+            } else {
+                // The linear globe has already applied the AP quota for first visits.
+                allowed = from >= 0 && to >= 0 && from != to
                     && (to == from + 1 || (file->isAlreadyGoWorld(selected)
-                        && GameDataFunction::isUnlockedWorld(accessor, selected)))) {
+                        && GameDataFunction::isUnlockedWorld(accessor, selected)));
+            }
+            if (allowed) {
                 pendingSelection = {rocket, file, current, selected};
                 Logger::log("Short globe decision: %d -> %d\n", current, selected);
             }

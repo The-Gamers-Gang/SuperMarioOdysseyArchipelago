@@ -7,6 +7,7 @@
  *
  */
 #pragma once
+#include <atomic>
 #include "server/EarlyKingdomRoute.hpp"
 
 #include "Keyboard.hpp"
@@ -209,6 +210,7 @@ class Client {
 
         static EarlyKingdomRoute::Order getEarlyKingdomOrder();
         static EarlyKingdomRoute::ShortOrder getShortKingdomRoute();
+        static std::uint16_t getKingdomPermitMask();
         static int getWorldUnlockCount(int worldId); 
         static bool getRegionalsFlag() { return sInstance ? sInstance->regionals : false; }
         static bool getCapturesFlag() { return sInstance ? sInstance->captures : false; }
@@ -267,6 +269,7 @@ class Client {
         void updateShineColor(ShineColor* packet);
         void updateShopReplace(ShopReplacePacket *packet);
         void updateSlotData(SlotData* packet);
+        void updatePermitState(const PermitState* packet);
         void updateWorlds(UnlockWorld *packet);
         void receiveCheck(Check* packet);
         void receiveDeath(Deathlink *packet);
@@ -312,6 +315,7 @@ class Client {
         sead::SafeArray<int, 17> worldPayCounts;
         EarlyKingdomRoute::Order earlyKingdomOrder{};
         EarlyKingdomRoute::ShortOrder shortKingdomRoute{};
+        std::atomic<std::uint16_t> kingdomPermitMask{0};
         bool regionals = false;
         bool captures = false;
         sead::SafeArray<int, 17> worldScenarios;
