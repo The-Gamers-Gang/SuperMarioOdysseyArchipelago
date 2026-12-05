@@ -10,7 +10,9 @@ from CommonClient import get_base_parser, gui_enabled, logger, CommonContext, Cl
 from typing import List, Any
 from .Packets import PacketType, Packet, ItemType
 from .Transport import read_game_packet, take_sendable_packets
-from ..KingdomOrder import LAKE_PAINTING_SLOT_KEY
+from ..KingdomOrder import (LAKE_PAINTING_SLOT_KEY, SHORT_KEY, SHORT_KINGDOMS, PERMIT_KEY,
+                           PERMIT_WORLDS, permit_bowser_quota)
+from ..Items import moon_types
 from ..Locations import LAKE_PAINTING_ID, LAKE_PAINTING_MOONS, PAINTING_MOON_IDS
 
 from .Data import inverse_shop_items, shop_items, get_item_type, worlds, world_alias, valid_warps, inverse_worlds, \
@@ -44,6 +46,17 @@ class SMOCommandProcessor(ClientCommandProcessor):
             self.ctx.player_data.item_index = 0
             self.ctx.server_msgs.append({"cmd" : "Sync"})
             # Add the sending locations part here if necessary.
+
+    def _cmd_permits(self):
+        """Show open kingdoms and progress toward Bowser in permit mode."""
+        if not isinstance(self.ctx, SMOContext) or not self.ctx.slot_data.get(PERMIT_KEY):
+            logger.info("This room does not use Kingdom Permits.")
+            return
+        mask, moons, quota = self.ctx.permit_progress()
+        names = ["Cap", *(name for world, name in SHORT_KINGDOMS.items() if mask & (1 << world))]
+        if moons >= quota:
+            names.append("Bowser")
+        logger.info("Open kingdoms: %s. Pooled moons to Bowser: %d/%d.", ", ".join(names), moons, quota)
 
     def _cmd_warp(self, kingdom : str, scenario : int = -1):
         """Warp Mario to another kingdom.
@@ -88,6 +101,8 @@ class SMOContext(CommonContext):
         self.room_info = None
         self.connected_msg = None
         self.game_connected : bool = False
+        self.game_supports_permits = False
+        self.last_permit_mask = None
         self.awaiting_info : bool = False
         self.full_inventory: List[Any] = []
         self.server_msgs: List[Any] = []
@@ -188,6 +203,7 @@ class SMOContext(CommonContext):
         :return:
         """
         #print(self.slot_data)
+        self.last_permit_mask = None
         self.proxy_msgs.append(Packet(guid=self.proxy_guid, packet_type=PacketType.SlotData,
               packet_data=[self.slot_data["counts"]["cascade"],
                            self.slot_data["counts"]["sand"],
@@ -201,9 +217,7 @@ class SMOContext(CommonContext):
                            self.slot_data["counts"]["darker"],
                            self.slot_data["regionals"], self.slot_data["capture_sanity"],
                            self.slot_data.get("early_kingdom_order", ()),
-                           self.slot_data.get("short_kingdom_route", ())]))
-
-
+                           self.slot_data.get(SHORT_KEY, ()), self.slot_data.get(PERMIT_KEY, False)]))
 
         # Games
         for i in range(0, len(self.slot_data["shop_games"]), 3):
@@ -314,6 +328,34 @@ class SMOContext(CommonContext):
             self.proxy_msgs.append(Packet(guid=self.proxy_guid, packet_type=PacketType.ShineChecks,
                                               packet_data=[i]))
 
+    def permit_progress(self):
+        route = self.slot_data[SHORT_KEY]
+        moon_values = {}
+        for world_id in route:
+            name = SHORT_KINGDOMS[world_id]
+            for suffix, weight in (("Power Moon", 1), ("Story Moon", 1), ("Multi-Moon", 3)):
+                moon_type = moon_types.get(f"{name} {suffix}")
+                if moon_type is not None:
+                    moon_values[moon_type] = weight
+        mask = 0
+        for item in self.items_received:
+            world_id = PERMIT_WORLDS.get(item.item)
+            if world_id in route:
+                mask |= 1 << world_id
+        moons = sum(moon_values.get(item.item, 0) for item in self.items_received)
+        quota = permit_bowser_quota(route, self.slot_data["counts"])
+        return mask, moons, quota
+
+    def forward_permit_state(self):
+        mask, moons, quota = self.permit_progress()
+        if moons >= quota:
+            mask |= 1 << 12  # Bowser
+        if mask == self.last_permit_mask:
+            return
+        self.last_permit_mask = mask
+        self.proxy_msgs.append(Packet(guid=self.proxy_guid, packet_type=PacketType.PermitState,
+                                      packet_data=[mask]))
+
     def forward_shine_data(self):
         world_id = world_prefixes.index(self.player_data.current_home_stage)
         self.proxy_msgs.append(Packet(guid=self.proxy_guid, packet_type=PacketType.ShineReplace,
@@ -359,12 +401,18 @@ class SMOContext(CommonContext):
 
                     # Only put our player info in there as we actually need it
                     json["players"] = [me]
+                    if self.slot_data.get(PERMIT_KEY) or json["slot_data"].get(PERMIT_KEY):
+                        self.proxy_msgs = [packet for packet in self.proxy_msgs
+                                           if packet.header.packet_type not in
+                                           (PacketType.SlotData, PacketType.PermitState)]
                     self.slot_data = json["slot_data"]
                     #self.checked_locations = json["checked_locations"]
                 self.player = me
                 self.player_data.add_message(f"Connected to Archipelago as {me.name} playing Super Mario Odyssey")
                 # Send slot data to SMO
                 self.forward_slot_data()
+                if self.slot_data.get(PERMIT_KEY):
+                    logger.info("Kingdom Permits is on. Use /permits to see open kingdoms and moon progress.")
                 self.player_data.goal = self.slot_data["goal"]
                 self.death_link_enabled = self.slot_data["death_link"]
                 self.logged_in = True
@@ -394,6 +442,10 @@ class SMOContext(CommonContext):
                 self.server_msgs.append(json)
 
             case "ReceivedItems":
+                if self.slot_data.get(PERMIT_KEY):
+                    # CommonContext has already validated the AP index and updated the
+                    # inventory. Permit state must also refresh during moon animations.
+                    self.forward_permit_state()
                 # Handle Sending various collect packets to SMO here
                 if self.multi_moon_anim:
                     return
@@ -416,6 +468,8 @@ class SMOContext(CommonContext):
                     net_item = NetworkItem(*item)
                     self.full_inventory.append(net_item)
 
+                    if net_item.item in PERMIT_WORLDS:
+                        continue  # PermitState replaces the full set, including on reconnect.
                     packet = None
                     item_type = get_item_type(net_item.item)
                     index = args["index"]
@@ -572,7 +626,11 @@ async def handle_proxy(reader : asyncio.StreamReader, writer : asyncio.StreamWri
 
             if packet.header.packet_type != PacketType.Unknown:
                 ctx.disconnect_timer = 30
-                # Prevent appending server message before connected to server.
+            if packet.header.packet_type == PacketType.Connect:
+                ctx.game_supports_permits = packet.packet.supports_permits
+            if ctx.slot_data.get(PERMIT_KEY) and not ctx.game_supports_permits:
+                logger.error("This room uses Kingdom Permits. Install the matching Odyssey game mod.")
+                break
             match packet.header.packet_type:
                 case PacketType.Connect:
                     if ctx.proxy_guid != packet.header.guid:

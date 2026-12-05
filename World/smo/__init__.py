@@ -11,6 +11,7 @@ from .Locations import locations_table, SMOLocation, locations_list, post_game_l
 from .Options import EarlyKingdomOrder, SMOOptions
 from .KingdomOrder import (EARLY_KINGDOMS, SLOT_KEY, roll_order, validate_order,
                            SHORT_KINGDOMS, SHORT_KEY, roll_short_route, validate_short_route,
+                           PERMIT_IDS, PERMIT_KEY, PERMIT_NAMES, PERMIT_WORLDS, permit_bowser_quota,
                            LAKE_PAINTING_SLOT_KEY, has_lake_painting_route)
 from .Rules import CaptureRule, capture_location_requirements, set_rules
 from .Regions import create_regions
@@ -49,7 +50,7 @@ class SMOWorld(World):
     # The following two dicts are required for the generation to know which
     # items exist. They could be generated from json or something else. They can
     # include events, but don't have to since events will be placed manually.
-    item_name_to_id = {**item_table, **moon_types}
+    item_name_to_id = {**item_table, **moon_types, **PERMIT_IDS}
 
     location_name_to_id = locations_table
     # Number of Power Moons required to leave each kingdom
@@ -179,6 +180,7 @@ class SMOWorld(World):
 
     early_kingdom_order = ()
     short_route = ()
+    kingdom_permits = False
     lake_painting = False
     legacy_shop_locations = False
 
@@ -194,6 +196,7 @@ class SMOWorld(World):
                 "regionals" : False,
                 **({SLOT_KEY: list(self.early_kingdom_order)} if self.early_kingdom_order else {}),
                 **({SHORT_KEY: list(self.short_route)} if self.short_route else {}),
+                **({PERMIT_KEY: True} if self.kingdom_permits else {}),
                 **({LAKE_PAINTING_SLOT_KEY: True} if self.lake_painting else {})}
 
     def create_regions(self):
@@ -207,6 +210,7 @@ class SMOWorld(World):
                     self.moon_counts = dict(passthrough["MoonCounts"])
                     self.early_kingdom_order = validate_order(passthrough.get("EarlyKingdomOrder", ()))
                     self.short_route = validate_short_route(passthrough.get("ShortKingdomRoute", ()))
+                    self.kingdom_permits = passthrough.get(PERMIT_KEY) is True
                     self.lake_painting = (passthrough.get(LAKE_PAINTING_SLOT_KEY) is True
                                           and has_lake_painting_route(self.short_route))
                     self.options.goal.value = (
@@ -243,6 +247,14 @@ class SMOWorld(World):
     def generate_early(self):
         if getattr(self.multiworld, "generation_is_fake", False):
             return
+        self.kingdom_permits = bool(self.options.kingdom_permits.value)
+        inventory = self.options.start_inventory.value
+        starting_permits = {PERMIT_WORLDS[item_id] for name, item_id in PERMIT_IDS.items()
+                            if inventory.get(name)}
+        if self.kingdom_permits and not self.options.kingdoms_before_bowser.value:
+            raise ValueError("Kingdom Permits requires Kingdoms Before Bowser to be at least 1.")
+        if starting_permits and not self.kingdom_permits:
+            raise ValueError("Starting kingdom permits require Kingdom Permits to be enabled.")
         if self.options.kingdoms_before_bowser.value:
             if self.options.goal.value != self.options.goal.option_moon:
                 raise ValueError("Kingdoms Before Bowser currently requires the Moon goal.")
@@ -250,7 +262,11 @@ class SMOWorld(World):
                 raise ValueError("Short routes require default moon quotas.")
             if self.options.early_kingdom_order.value:
                 raise ValueError("Use the default Early Kingdom Order with Kingdoms Before Bowser.")
-            self.short_route = roll_short_route(self.random, self.options.kingdoms_before_bowser.value)
+            self.short_route = roll_short_route(self.random, self.options.kingdoms_before_bowser.value,
+                                                starting_permits)
+        if self.kingdom_permits:
+            first_permit = PERMIT_NAMES[self.short_route[0]]
+            inventory[first_permit] = max(1, inventory.get(first_permit, 0))
         if self.options.early_kingdom_order.value == EarlyKingdomOrder.option_shuffle:
             if self.options.goal.value < self.options.goal.option_metro:
                 raise ValueError("Early kingdom shuffle requires a Metro or later goal.")
@@ -259,7 +275,6 @@ class SMOWorld(World):
             self.early_kingdom_order = roll_order(self.random)
         if self.options.capture_sanity.value:
             # Frog is needed in Cap before Mario can take the first wire.
-            inventory = self.options.start_inventory.value
             if not inventory.get("Frog"):
                 inventory["Frog"] = 1
         # self.multiworld.early_items[self.player]["Cascade Multi-Moon"] = 1
@@ -291,7 +306,7 @@ class SMOWorld(World):
                 # Until achievements implemented if possible
                 # some outfits for dark and darker goals not handled correctly
                 classification = ItemClassification.filler
-            elif name in capture_items:
+            elif name in capture_items or name in PERMIT_IDS:
                 classification = ItemClassification.progression
             elif name in moon_types:
                 classification = ItemClassification.progression
@@ -486,9 +501,14 @@ class SMOWorld(World):
             pool.extend(name for name in capture_items
                         if name in captures and not inventory.get(name) and name not in early_items)
 
+        if self.kingdom_permits:
+            inventory = self.options.start_inventory.value
+            pool.extend(PERMIT_NAMES[world_id] for world_id in self.short_route
+                        if not inventory.get(PERMIT_NAMES[world_id]))
+
         # Remove start_inventory items from pool
         for start_item in self.options.start_inventory:
-            if self.options.capture_sanity.value and start_item in capture_items:
+            if start_item in PERMIT_IDS or (self.options.capture_sanity.value and start_item in capture_items):
                 continue
             for num in range(self.options.start_inventory[start_item]):
                 pool.remove(start_item)
@@ -746,7 +766,12 @@ class SMOWorld(World):
                     self.shop_ap_items.index(location.item.name.replace("_", " ")), location.item.classification.value]
 
     def write_spoiler_header(self, spoiler_handle: TextIO) -> None:
-        if self.short_route:
+        if self.kingdom_permits:
+            names = [SHORT_KINGDOMS[world_id] for world_id in self.short_route]
+            spoiler_handle.write(f"{'First Kingdom Permit:':33}{names[0]}\n")
+            spoiler_handle.write(f"{'Selected Kingdoms:':33}{', '.join(names)}\n")
+            spoiler_handle.write(f"{'Pooled Moons to Bowser:':33}{permit_bowser_quota(self.short_route, self.moon_counts)}\n")
+        elif self.short_route:
             names = ["Cap", *(SHORT_KINGDOMS[i] for i in self.short_route), "Bowser", "Moon"]
             spoiler_handle.write(f"{'Short Kingdom Path:':33}{' -> '.join(names)}\n")
         if self.early_kingdom_order:
@@ -775,7 +800,10 @@ class SMOWorld(World):
         relevant_data["MoonCounts"] = slot_data["counts"]
         relevant_data["EarlyKingdomOrder"] = validate_order(slot_data.get(SLOT_KEY, ()))
         relevant_data["ShortKingdomRoute"] = validate_short_route(slot_data.get(SHORT_KEY, ()))
+        relevant_data[PERMIT_KEY] = slot_data.get(PERMIT_KEY) is True
         relevant_data[LAKE_PAINTING_SLOT_KEY] = slot_data.get(LAKE_PAINTING_SLOT_KEY) is True
+        if relevant_data[PERMIT_KEY] and not relevant_data["ShortKingdomRoute"]:
+            raise ValueError("Kingdom Permits has no selected kingdoms in slot data.")
         if relevant_data["ShortKingdomRoute"] and relevant_data["EarlyKingdomOrder"]:
             raise ValueError("Conflicting kingdom routes in slot data.")
         

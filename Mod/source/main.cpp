@@ -613,6 +613,10 @@ extern "C" bool nativeIsWorldUnlocked(const GameDataFile*, int);
 
 static int getApUnlockShineNum(int worldId)
 {
+    using namespace EarlyKingdomRoute;
+    const auto route = Client::getShortKingdomRoute();
+    if (route.permits && shortCandidate(worldId) && shortRoutePosition(route, worldId) >= 0)
+        return 0; // Ship readiness still follows the stock story. Permits govern travel.
     return Client::getWorldUnlockCount(worldId >= 0 && worldId <= 16 ? worldId : 0);
 }
 
@@ -656,18 +660,42 @@ void onGrandShineStageChange(GameDataHolderWriter holder, ChangeStageInfo const*
     Client::sendStage(holder, stageInfo);
 }
 
-static bool applyStageChange(GameDataFile* file, const ChangeStageInfo* stageInfo, int raceType)
+static bool applyStageChange(GameDataFile* file, const ChangeStageInfo* stageInfo, int raceType,
+                             bool globeTravel = false)
 {
-    if (EarlyKingdomRoute::isSkippedShortHome(
-            Client::getShortKingdomRoute(), file->mCurWorldID, stageInfo->changeStageName.cstr())) {
+    using namespace EarlyKingdomRoute;
+    const auto route = Client::getShortKingdomRoute();
+    const char* stage = stageInfo->changeStageName.cstr();
+    if (isSkippedShortHome(route, file->mCurWorldID, stage)) {
         Logger::log("Short kingdom route: ignored travel to an omitted kingdom (%s)\n",
-                    stageInfo->changeStageName.cstr());
+                    stage);
         return false;
+    }
+    if (route.permits && !globeTravel && file->mGameDataHolder) {
+        const int current = file->mCurWorldID;
+        const auto mask = Client::getKingdomPermitMask();
+        GameDataHolderAccessor accessor;
+        accessor.mData = file->mGameDataHolder;
+        for (int destination = Cascade; destination <= Moon; ++destination) {
+            if (destination == current || !is(stage, shortHome(destination)))
+                continue;
+            if (destination == Moon) {
+                if (!file->isAlreadyGoWorld(Moon) &&
+                        (current != Bowser || !GameDataFunction::isUnlockedNextWorld(accessor)))
+                    return false;
+            } else if (!hasWorld(mask, destination)) {
+                return false;
+            }
+            // The Lake courtyard painting can lead to either permitted world.
+            if (current == Lake && (destination == Sand || destination == Luncheon)
+                    && !(hasWorld(mask, Sand) && hasWorld(mask, Luncheon)))
+                return false;
+            break;
+        }
     }
 
     // Cap and Cascade shop moons keep their original scenario.
     const char* entrance = stageInfo->changeStageId.cstr();
-    const char* stage = stageInfo->changeStageName.cstr();
     if (!al::isEqualString(entrance, "obj846") && !al::isEqualString(entrance, "obj1084")
             && isPartOf(stage, "WorldHomeStage") && Client::setScenario(stage, stageInfo->scenarioNo))
         return Client::sendCorrectScenario(stageInfo);
@@ -778,7 +806,14 @@ int onDepartureStageChange(GameDataFile* file, const ChangeStageInfo* stageInfo,
         // may not have been unlocked by vanilla order: unlock that same world.
         return tryRouteStageChange(file, stageInfo, raceType, selected,
                                    EarlyKingdomRoute::shortHome(selected), "globe-explicit")
-            || applyStageChange(file, stageInfo, raceType);
+            || applyStageChange(file, stageInfo, raceType, true);
+    }
+    if (shortRoute.permits && file->mCurWorldID != EarlyKingdomRoute::Cap) {
+        // A native launch can point at the vanilla successor. Only an explicit
+        // globe choice can depart for another intermediate kingdom in permit mode.
+        if (EarlyKingdomRoute::isNativeShortDeparture(file->mCurWorldID, nativeTarget))
+            return 0;
+        return applyStageChange(file, stageInfo, raceType);
     }
     const bool shortened = EarlyKingdomRoute::validShort(shortRoute);
     const int dest = shortened ? EarlyKingdomRoute::nextShort(shortRoute, file->mCurWorldID, nativeTarget)

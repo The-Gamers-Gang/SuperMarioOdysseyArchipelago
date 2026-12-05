@@ -174,6 +174,16 @@ class TrackerRegenTest(unittest.TestCase):
         self.assertEqual(world.short_route, (1, 7))
         self.assertEqual(world.options.capture_sanity.value, 1)
 
+    def test_regen_restores_permit_mode_only_from_the_seed(self):
+        slot = {"MoonCounts": {"cascade": 5, "lake": 8}, "ShortKingdomRoute": [4, 1]}
+        world = self._world({"Super Mario Odyssey": slot})
+        world.create_regions()
+        self.assertFalse(world.kingdom_permits)
+        slot[self.world_module.PERMIT_KEY] = True
+        world.create_regions()
+        self.assertTrue(world.kingdom_permits)
+        self.assertEqual(world.short_route, (4, 1))
+
     def test_full_route_regen_restores_postgame_goal_and_captures(self):
         world = self._world({
             "Super Mario Odyssey": {

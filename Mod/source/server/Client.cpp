@@ -405,6 +405,9 @@ void Client::readFunc() {
             case PacketType::SLOTDATA:
                 updateSlotData((SlotData*)curPacket);
                 break;
+            case PacketType::PERMITSTATE:
+                updatePermitState(static_cast<const PermitState*>(curPacket));
+                break;
             case PacketType::APINFO:
                 addApInfo((ApInfo*)curPacket);
                 break;
@@ -3324,6 +3327,19 @@ EarlyKingdomRoute::ShortOrder Client::getShortKingdomRoute() {
     return sInstance ? sInstance->shortKingdomRoute : EarlyKingdomRoute::ShortOrder{};
 }
 
+std::uint16_t Client::getKingdomPermitMask() {
+    return sInstance ? sInstance->kingdomPermitMask.load(std::memory_order_relaxed) : 0;
+}
+
+void Client::updatePermitState(const PermitState* packet) {
+    static_assert(sizeof(PermitState) - sizeof(Packet) == 2);
+    if (!shortKingdomRoute.permits || packet->mPacketSize != 2)
+        return;
+    // The slot always starts with its opening permit. Replace the rest on Sync.
+    const auto mask = packet->mask | (1u << shortKingdomRoute.ids[0]);
+    kingdomPermitMask.store(mask, std::memory_order_relaxed);
+}
+
 void Client::updateSlotData(SlotData* packet) {
     if (!sInstance) {
         Logger::log("Client Null!\n");
@@ -3335,17 +3351,15 @@ void Client::updateSlotData(SlotData* packet) {
         return;
     // Legacy packets have no route suffix. Refresh the route on reconnect.
     EarlyKingdomRoute::Order order{};
-    EarlyKingdomRoute::ShortOrder shortRoute{};
     const auto* suffix = reinterpret_cast<const std::uint8_t*>(packet) + sizeof(SlotData);
     const int extra = packet->mPacketSize - static_cast<int>(baseSize);
-    if (extra >= 2 && extra <= static_cast<int>(shortRoute.ids.size() + 1)
-            && suffix[0] == EarlyKingdomRoute::ShortMarker) {
-        shortRoute.count = extra - 1;
-        for (std::size_t i = 0; i < shortRoute.count; ++i) shortRoute.ids[i] = suffix[i + 1];
-    } else if (extra == static_cast<int>(order.size())) {
+    const auto shortRoute = EarlyKingdomRoute::decodeShortRoute(suffix, extra);
+    if (!shortRoute.count && extra == static_cast<int>(order.size())) {
         for (std::size_t i = 0; i < order.size(); ++i) order[i] = suffix[i];
     }
-    sInstance->shortKingdomRoute = EarlyKingdomRoute::validShort(shortRoute) ? shortRoute : EarlyKingdomRoute::ShortOrder{};
+    sInstance->kingdomPermitMask.store(shortRoute.permits ? (1u << shortRoute.ids[0]) : 0,
+                                       std::memory_order_relaxed);
+    sInstance->shortKingdomRoute = shortRoute;
     sInstance->earlyKingdomOrder = EarlyKingdomRoute::valid(order) ? order : EarlyKingdomRoute::Order{};
     if (extra) {
         const auto& activeRoute = sInstance->shortKingdomRoute;

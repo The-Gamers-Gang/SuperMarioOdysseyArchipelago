@@ -126,6 +126,30 @@ route is stored in slot data, shown in the spoiler, reconstructed for
 Universal Tracker, and sent by the matching connector to the game mod.
 Older seeds and the previous three-kingdom shuffle retain their packet format.
 
+### Kingdom Permits
+
+Set `kingdom_permits: true` with a short Moon route (`kingdoms_before_bowser`
+from 1 to 9). The Cap wire leads to the first selected kingdom, whose permit is
+in starting inventory. The remaining selected permits are shuffled into the
+multiworld. Once the Odyssey is available, use the globe to return to Cap or
+choose any kingdom whose permit you own.
+
+All selected kingdoms' checks are in the seed from the start, including checks
+behind a permit. They can contain items for any player. The permit changes
+reachability in the tracker. Adding a permit to `start_inventory` includes its
+kingdom in the selected set and uses one of the configured slots.
+
+Intermediate departures still follow local story and ship requirements.
+The normal moon quotas of the selected kingdoms are added together to open
+Bowser's Kingdom. Any Power Moon, Story Moon, or Multi-Moon reward for a
+selected kingdom contributes to that shared total. Bowser's own quota still
+opens Moon Kingdom. Use `/permits` in the Odyssey client to see permit ownership
+and pooled moon progress. Lake's courtyard painting check requires the Sand
+and Luncheon permits when it is present.
+
+Permit mode requires a fresh seed, the matching `smo.apworld`, and a
+permit-capable Odyssey 1.0.0 mod. Omitting the option uses the existing route rules.
+
 **Do not merge or use this for a live Hero playtest yet.** The mod must be
 built and tested on Odyssey 1.0.0 using matching APWorld, connector and mod
 binaries with a new save. Verify native departures, skipped destinations and

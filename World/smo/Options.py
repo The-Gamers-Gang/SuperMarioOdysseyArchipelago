@@ -144,6 +144,14 @@ class KingdomsBeforeBowser(Range):
     default = 0
 
 
+class KingdomPermits(Toggle):
+    """Use permits for intermediate kingdom travel on a short Moon route.
+    Start with the first kingdom's permit and shuffle the other selected permits.
+    Combine the selected kingdoms' moon quotas into one quota to reach Bowser.
+    Requires the matching game mod and connector."""
+    display_name = "Kingdom Permits"
+
+
 class SMODeathLink(DeathLink):
     __doc__ = DeathLink.__doc__ + "\n    In Super Mario Odyssey, Mario dying in any way sends a death and receiving a death causes Mario to die where he stands."
 
@@ -152,6 +160,7 @@ class SMOOptions(PerGameCommonOptions):
     goal: Goal
     early_kingdom_order: EarlyKingdomOrder
     kingdoms_before_bowser: KingdomsBeforeBowser
+    kingdom_permits: KingdomPermits
     story : StorySanity
     extra_moons : ExtraMoons
     shop_sanity : ShopSanity

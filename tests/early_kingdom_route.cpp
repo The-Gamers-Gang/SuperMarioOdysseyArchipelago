@@ -131,4 +131,29 @@ int main() {
     assert(!confirmed.consume(ShortOrder{}, &rocket, &file, Snow, Seaside, sea));
     ExplicitGlobeSelection capRevisit{&odysseyQA, &snow, Snow, Cap};
     assert(capRevisit.consume(odysseyQA, &odysseyQA, &snow, Snow, Cap, "CapWorldHomeStage"));
+
+    const std::uint8_t permitSuffix[]{PermitMarker, Snow, Cascade, Seaside, Metro};
+    const auto permitRoute = decodeShortRoute(permitSuffix, sizeof(permitSuffix));
+    assert(permitRoute.permits && permitRoute.ids[0] == Snow);
+    assert(capOpeningShortDeparture(permitRoute, Cap, capHome, 1, waterfall, false) == Snow);
+    assert(allowsShortCapReturn(permitRoute, Snow, Cap, false, false));
+    ShortGlobeProgress permitProgress{Snow, snowVisited, vanillaUnlocked, true, bit(Snow)};
+    assert(shortGlobeChoice(permitRoute, permitProgress, Cascade) == GlobeChoice::Blocked);
+    permitProgress.permits |= bit(Metro) | bit(Sand);
+    assert(shortGlobeChoice(permitRoute, permitProgress, Metro) == GlobeChoice::Revisit);
+    assert(shortGlobeChoice(permitRoute, permitProgress, Sand) == GlobeChoice::Blocked);
+    assert(shortGlobeChoice(permitRoute, permitProgress, Cap) == GlobeChoice::Revisit);
+    auto permitMenu = shortGlobeMenu(permitRoute, permitProgress);
+    assert(permitMenu.count == 3 && permitMenu.next == -1);
+    assert(shortGlobeChoice(permitRoute, permitProgress, Bowser) == GlobeChoice::Blocked);
+    permitProgress.permits |= bit(Bowser);
+    assert(shortGlobeChoice(permitRoute, permitProgress, Bowser) == GlobeChoice::Revisit);
+    assert(shortGlobeChoice(permitRoute, permitProgress, Moon) == GlobeChoice::Blocked);
+    permitProgress.currentWorld = Bowser;
+    permitProgress.canDepartCurrent = false;
+    assert(shortGlobeChoice(permitRoute, permitProgress, Moon) == GlobeChoice::Blocked);
+    permitProgress.canDepartCurrent = true;
+    assert(shortGlobeChoice(permitRoute, permitProgress, Moon) == GlobeChoice::Next);
+    const std::uint8_t duplicatePermit[]{PermitMarker, Snow, Snow};
+    assert(!validShort(decodeShortRoute(duplicatePermit, sizeof(duplicatePermit))));
 }

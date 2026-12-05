@@ -29,6 +29,7 @@ for path in args.archives:
     location_ids = package["location_name_to_id"]
     item_ids = package["item_name_to_id"]
     by_id = {id_: name for name, id_ in location_ids.items()}
+    permits = {id_ for name, id_ in item_ids.items() if name.endswith(" Kingdom Permit")}
     short_slots = 0
     for player, slot in data["slot_info"].items():
         slot_data = data["slot_data"].get(player, {})
@@ -39,10 +40,22 @@ for path in args.archives:
         short_slots += 1
         active = {"Cap", "Bowser", "Moon", *(names[id_] for id_ in route)}
         locations = data["locations"][player]  # Keys are HOST location IDs, independent of recipient.
+        precollected = set(data["precollected_items"].get(player, []))
+        placed_permits = [item for host in data["locations"].values()
+                          for item, recipient, _ in host.values()
+                          if recipient == player and item in permits]
+        if slot_data.get("kingdom_permits"):
+            expected = {item_ids[f"{names[id_]} Kingdom Permit"] for id_ in route}
+            assert item_ids[f"{names[route[0]]} Kingdom Permit"] in precollected, (
+                path, player, "missing first permit")
+            assert sorted(placed_permits) == sorted(expected - precollected), (
+                path, player, "permit pool differs from selected kingdoms")
+            assert precollected & permits <= expected, (path, player, "unselected starting permit")
+        else:
+            assert not (placed_permits or precollected & permits), (path, player, "permit in a linear seed")
         assert 2499 in locations, (path, player, "missing Moon goal")
         assert not examples_always_omitted & set(locations), (path, player, "disabled check was generated")
         if slot_data["capture_sanity"]:
-            precollected = data["precollected_items"].get(player, [])
             assert item_ids["Frog"] in precollected, (path, player, "missing starting Frog")
             assert {location_ids["Frog"], location_ids["Spark Pylon"]} <= locations.keys(), (
                 path, player, "missing Cap intro capture checks")

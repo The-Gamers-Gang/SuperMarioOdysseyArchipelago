@@ -97,6 +97,22 @@ class ConnectorTransportTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(list(transport.take_sendable_packets(queue, True)), [first, second])
         self.assertEqual(queue, [])
 
+    async def test_permit_snapshot_can_arrive_before_the_stage_is_known(self):
+        mask = (1 << 4) | (1 << 9) | (1 << 12)
+        packet = Packet(guid, packet_type=Kind.PermitState, packet_data=[mask])
+        held = item(22)
+        queue = [held, packet]
+        reader = asyncio.StreamReader()
+        for outgoing in transport.take_sendable_packets(queue, False):
+            reader.feed_data(outgoing.serialize())
+        self.assertEqual((await transport.read_game_packet(reader)).packet.mask, mask)
+        self.assertEqual(queue, [held])
+
+    def test_mod_capability_is_in_the_connect_extension(self):
+        self.assertFalse(packets.ConnectPacket(packet_bytes=bytes(38)).supports_permits)
+        self.assertTrue(packets.ConnectPacket(packet_bytes=bytes(38) + b"\x01").supports_permits)
+        self.assertFalse(packets.ConnectPacket(packet_bytes=bytes(38) + b"\x02").supports_permits)
+
     def test_newly_queued_packets_remain_for_the_next_batch(self):
         first, route = item(22), slot()
         queue = [first]
