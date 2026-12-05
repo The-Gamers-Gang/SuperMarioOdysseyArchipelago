@@ -8,8 +8,8 @@ from .Items import item_table, SMOItem, filler_item_table, outfits, shop_items, 
 from .Locations import locations_table, SMOLocation, locations_list, post_game_locations_list, \
     special_locations_table, full_moon_locations_list, goals_table, LAKE_PAINTING_CHECK, \
     LAKE_PAINTING_ID, LAKE_PAINTING_MOONS
-from .Options import EarlyKingdomOrder, SMOOptions
-from .KingdomOrder import (EARLY_KINGDOMS, SLOT_KEY, roll_order, validate_order,
+from .Options import SMOOptions
+from .KingdomOrder import (EARLY_KINGDOMS, SLOT_KEY, validate_order,
                            SHORT_KINGDOMS, SHORT_KEY, roll_short_route, validate_short_route,
                            PERMIT_IDS, PERMIT_KEY, PERMIT_NAMES, PERMIT_WORLDS, permit_bowser_quota,
                            LAKE_PAINTING_SLOT_KEY, has_lake_painting_route)
@@ -178,7 +178,7 @@ class SMOWorld(World):
     shop_replace_data = {}
     coin_values = {}
 
-    early_kingdom_order = ()
+    early_kingdom_order = ()  # Restored only for seeds with the legacy slot key.
     short_route = ()
     kingdom_permits = False
     lake_painting = False
@@ -260,19 +260,11 @@ class SMOWorld(World):
                 raise ValueError("Kingdoms Before Bowser currently requires the Moon goal.")
             if self.options.counts.value:
                 raise ValueError("Short routes require default moon quotas.")
-            if self.options.early_kingdom_order.value:
-                raise ValueError("Use the default Early Kingdom Order with Kingdoms Before Bowser.")
             self.short_route = roll_short_route(self.random, self.options.kingdoms_before_bowser.value,
                                                 starting_permits)
         if self.kingdom_permits:
             first_permit = PERMIT_NAMES[self.short_route[0]]
             inventory[first_permit] = max(1, inventory.get(first_permit, 0))
-        if self.options.early_kingdom_order.value == EarlyKingdomOrder.option_shuffle:
-            if self.options.goal.value < self.options.goal.option_metro:
-                raise ValueError("Early kingdom shuffle requires a Metro or later goal.")
-            if self.options.counts.value or self.options.capture_sanity.value:
-                raise ValueError("Early kingdom shuffle does not yet support randomized moon counts or captures.")
-            self.early_kingdom_order = roll_order(self.random)
         if self.options.capture_sanity.value:
             # Frog is needed in Cap before Mario can take the first wire.
             if not inventory.get("Frog"):

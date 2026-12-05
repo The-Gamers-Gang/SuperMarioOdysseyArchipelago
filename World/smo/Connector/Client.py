@@ -10,7 +10,7 @@ from CommonClient import get_base_parser, gui_enabled, logger, CommonContext, Cl
 from typing import List, Any
 from .Packets import PacketType, Packet, ItemType
 from .Transport import read_game_packet, take_sendable_packets
-from ..KingdomOrder import (LAKE_PAINTING_SLOT_KEY, SHORT_KEY, SHORT_KINGDOMS, PERMIT_KEY,
+from ..KingdomOrder import (LAKE_PAINTING_SLOT_KEY, SLOT_KEY, SHORT_KEY, SHORT_KINGDOMS, PERMIT_KEY,
                            PERMIT_WORLDS, permit_bowser_quota)
 from ..Items import moon_types
 from ..Locations import LAKE_PAINTING_ID, LAKE_PAINTING_MOONS, PAINTING_MOON_IDS
@@ -216,7 +216,7 @@ class SMOContext(CommonContext):
                            self.slot_data["counts"]["bowser"], self.slot_data["counts"]["dark"],
                            self.slot_data["counts"]["darker"],
                            self.slot_data["regionals"], self.slot_data["capture_sanity"],
-                           self.slot_data.get("early_kingdom_order", ()),
+                           self.slot_data.get(SLOT_KEY, ()),
                            self.slot_data.get(SHORT_KEY, ()), self.slot_data.get(PERMIT_KEY, False)]))
 
         # Games

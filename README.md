@@ -40,58 +40,6 @@ Credits
 - [CraftyBoss](https://github.com/CraftyBoss) Author of SMO Online
 - All other contributors to the aforementioned repos.
 
-## Experimental, seed-randomized early kingdoms
-
-This is a development option, not a released or emulator-verified build.
-Use the APWorld, Windows connector, and game mod from **the same commit**.
-The upstream connector/mod will not honor the shuffled order.
-
-```yaml
-name: OdysseyTest
-game: Super Mario Odyssey
-Super Mario Odyssey:
-  goal: moon
-  extra_moons: some
-  early_kingdom_order: shuffle
-```
-
-The seed independently shuffles **Cascade, Sand and Lake** after Cap and
-before Wooded, for six possible sequences (including the normal order).
-The same seed uses the same order; different seeds can coincidentally repeat.
-Wooded and later story progression stay in their normal order. The selected
-route is recorded in slot data and the spoiler. The game uses the same order
-from the connector rather than rolling its own. The default `vanilla` option
-retains the original graph and the original slot packet size.
-
-The experimental option currently requires a Metro or later goal. Random
-moon requirements and capture randomization are not supported with the
-experimental option. The shuffle uses the departing kingdom's normal quota
-(Cascade 5, Sand 16, Lake 8 if it has another early kingdom after it).
-Cascade still uses its story-clear region. Lake followed by Wooded preserves
-the existing no-extra-gate graph edge; the later Cloud gate is unchanged.
-Revisit checks are kept after the early route in the APWorld.
-
-### Playtest checklist
-
-- Use Odyssey **1.0.0**, a new save per route, and join a fresh AP room
-  **before leaving Cap**. Don't reuse a save across rooms.
-- For all six permutations, compare the actual first visit to the route in
-  the spoiler. Test Sand's native Lake/Wooded choice and Lake's exit in
-  particular: the draft only hooks story departures, and the map UI,
-  first-visit flags, and actual gate behavior need in-game validation.
-- Confirm non-route transports (shop doors, subareas, ordinary revisits),
-  that Cloud cannot be skipped to early, and that the later Cloud gate still
-  works. Check both sides of each quota and a reconnect after save/resume.
-- Check cross-game item delivery in both directions in a disposable room.
-  Do not publish this as a stable APWorld or add it to a shared Hero catalog
-  until the game-mod checks pass.
-
-`python -m unittest discover -s tests` tests route selection and packet encoding.
-`g++ -std=c++17 -I Mod/include tests/early_kingdom_route.cpp -o /tmp/early_kingdom_route && /tmp/early_kingdom_route`
-tests the pure routing code, not the Switch integration. A full mod link still
-needs devkitA64 and the Odyssey 1.0.0 symbol map; the repo contains only a stub.
-
-
 ## Experimental short routes to Bowser (unverified in-game)
 
 ```yaml
@@ -104,13 +52,12 @@ Super Mario Odyssey:
   capture_sanity: true
 ```
 
-Zero leaves all existing settings unchanged. Values 1 through 9 pick exactly
+Zero uses regular kingdom progression. Values 1 through 9 pick exactly
 that many distinct intermediate kingdoms in a seed-selected order. Cap, Bowser
 and Moon are fixed and do not count. The draft pool is Cascade, Sand, Wooded,
 Lake, Lost, Metro, Seaside, Snow and Luncheon. Cloud and Ruined are initially
 excluded because their scripted cutscenes/ship transitions need separate
-validation. Short routes require the Moon goal, default Early Kingdom Order
-and default moon requirements.
+validation. Short routes require the Moon goal and default moon requirements.
 
 Capture shuffle grants Frog for the Cap intro. Capture checks stay in their
 modeled kingdoms and story phases. If an active check or story gate needs a
@@ -124,7 +71,8 @@ late revisits/outfits where the short route has not established the needed
 world and story prerequisites. Location/item IDs are unchanged. The same
 route is stored in slot data, shown in the spoiler, reconstructed for
 Universal Tracker, and sent by the matching connector to the game mod.
-Older seeds and the previous three-kingdom shuffle retain their packet format.
+Remove `early_kingdom_order` from YAML for new seeds. Existing
+Cascade/Sand/Lake shuffle seeds load their saved order.
 
 ### Kingdom Permits
 

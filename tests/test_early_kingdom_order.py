@@ -17,13 +17,11 @@ packets = importlib.import_module("_smo_test.Connector.Packets")
 
 
 class EarlyKingdomTest(unittest.TestCase):
-    def test_rng_is_seeded_and_spans_all_permutations(self):
-        orders = set()
-        for seed in range(100):
-            order = route.roll_order(random.Random(seed))
-            self.assertEqual(order, route.roll_order(random.Random(seed)))
-            orders.add(order)
-        self.assertEqual(orders, set(itertools.permutations(route.EARLY_KINGDOMS)))
+    def test_legacy_slot_key_is_not_a_yaml_option(self):
+        from test_tracker_regen import _load_world
+
+        world = _load_world()
+        self.assertNotIn(route.SLOT_KEY, world.SMOOptions.__annotations__)
 
     def test_slot_wire_format(self):
         values = [5, 16, 16, 8, 10, 20, 10, 10, 18, 3, 8, 250, 500, False, True]
