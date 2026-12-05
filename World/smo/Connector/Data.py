@@ -2922,16 +2922,6 @@ valid_warps = {
     "HomeShipInsideStageMap": "Odyssey"
 }
 
-goals = {
-    4: 560,
-    5: 424,
-    9: 95,
-    12: 290,
-    14: 2499,
-    17: 1055,
-    18: 1061
-}
-
 def get_item_type(item : int) -> int:
     """
     Args:
@@ -2940,6 +2930,8 @@ def get_item_type(item : int) -> int:
          The in-game item type enum value corresponding to the item name.
     """
 
+    if item in inverse_flag_items:
+        return -4
     # Moons
     if item < 2500:
         return -1

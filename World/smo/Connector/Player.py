@@ -1,5 +1,5 @@
-from NetUtils import NetworkItem
-from .Data import moon_list, id_to_name, goals
+from .Data import moon_list, id_to_name
+from ..Locations import goals_table, locations_table
 
 class SMOPlayer:
     moons = {}
@@ -48,7 +48,7 @@ class SMOPlayer:
         "Dark": 1,
         "Darker": 1
     }
-    goal : int
+    goal: int | None = None
     current_home_stage : str = ""
 
     def __init__(self):
@@ -155,9 +155,8 @@ class SMOPlayer:
                 return [self.messages.pop(0), self.messages[0], self.messages[1]]
 
     def check_goal(self, location : int) -> bool:
-        if self.goal and self.goal in goals:
-            return goals[self.goal] == location
-        return False
+        goal_location = goals_table.get(self.goal)
+        return goal_location is not None and locations_table[goal_location] == location
 
     def get_scenario_dict(self) -> dict:
         return self.world_scenarios
