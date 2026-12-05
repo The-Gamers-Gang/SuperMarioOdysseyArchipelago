@@ -29,6 +29,14 @@ SHORT_KINGDOMS = {1: "Cascade", 2: "Sand", 3: "Wooded", 4: "Lake", 6: "Lost",
                   7: "Metro", 8: "Seaside", 9: "Snow", 10: "Luncheon"}
 SHORT_KEY = "short_kingdom_route"
 SHORT_MARKER = 255
+LAKE_PAINTING_SLOT_KEY = "lake_painting"
+
+
+def has_lake_painting_route(route):
+    kingdoms = {SHORT_KINGDOMS[world_id] for world_id in route}
+    # Either native destination can open. Both must be modeled and Lake must
+    # be the only source for the two native moon IDs.
+    return {"Lake", "Sand", "Luncheon"} <= kingdoms and "Wooded" not in kingdoms
 
 
 def validate_short_route(route):

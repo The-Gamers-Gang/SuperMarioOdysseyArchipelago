@@ -10,6 +10,8 @@ from CommonClient import get_base_parser, gui_enabled, logger, CommonContext, Cl
 from typing import List, Any
 from .Packets import PacketType, Packet, ItemType
 from .Transport import read_game_packet, take_sendable_packets
+from ..KingdomOrder import LAKE_PAINTING_SLOT_KEY
+from ..Locations import LAKE_PAINTING_ID, LAKE_PAINTING_MOONS, PAINTING_MOON_IDS
 
 from .Data import inverse_shop_items, shop_items, get_item_type, worlds, world_alias, valid_warps, inverse_worlds, \
     multi_moon_locations, world_prefixes
@@ -145,6 +147,27 @@ class SMOContext(CommonContext):
 
         self.server_msgs.append({"cmd": "ReceivedItems", "index": 0, "items": self.full_inventory})
 
+    def room_has_lake_painting(self) -> bool:
+        return (self.slot_data.get(LAKE_PAINTING_SLOT_KEY) is True
+                and LAKE_PAINTING_ID in self.server_locations)
+
+    def messages_for_room(self):
+        lake_painting = self.room_has_lake_painting()
+        for message in self.server_msgs:
+            if message.get("cmd") != "LocationChecks":
+                yield message
+                continue
+            locations = []
+            for location_id in message["locations"]:
+                if location_id in PAINTING_MOON_IDS:
+                    if lake_painting and location_id in LAKE_PAINTING_MOONS:
+                        location_id = LAKE_PAINTING_ID
+                    if location_id not in self.server_locations:
+                        continue
+                locations.append(location_id)
+            if locations:
+                yield {**message, "locations": locations}
+
     def handle_shop_purchase(self, item_type: ItemType, shop_index: int) -> None:
         if item_type == ItemType.Cap:
             offset = 2500 if shop_index < 39 else 2538
@@ -279,12 +302,14 @@ class SMOContext(CommonContext):
             #print(self.proxy_msgs[-1].packet.info)
 
         # Checked locations
+        checked_shines = {location_id for location_id in self.checked_locations if location_id < 1167}
+        if self.room_has_lake_painting() and LAKE_PAINTING_ID in self.checked_locations:
+            checked_shines.update(LAKE_PAINTING_MOONS)
         data = [[]]
-        for loc in self.checked_locations:
+        for loc in checked_shines:
             if len(data[-1]) == 100:
                 data.append([])
-            if loc < 1167:
-                data[-1].append(loc)
+            data[-1].append(loc)
         for i in data:
             self.proxy_msgs.append(Packet(guid=self.proxy_guid, packet_type=PacketType.ShineChecks,
                                               packet_data=[i]))
@@ -647,8 +672,11 @@ async def comm_loop(ctx : SMOContext):
         if not ctx.is_connected():
             ctx.logged_in = False
         if len(ctx.server_msgs) > 0 and ctx.logged_in:
-            await ctx.send_msgs(ctx.server_msgs)
-            ctx.server_msgs.clear()
+            queued_count = len(ctx.server_msgs)
+            messages = list(ctx.messages_for_room())
+            if messages:
+                await ctx.send_msgs(messages)
+            del ctx.server_msgs[:queued_count]
         await asyncio.sleep(0.1)
 
 

@@ -66,6 +66,12 @@ class EarlyKingdomTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 route.validate_order(order)
 
+    def test_lake_painting_requires_both_destinations_and_one_source(self):
+        self.assertTrue(route.has_lake_painting_route((4, 2, 10, 8)))
+        self.assertTrue(route.has_lake_painting_route((10, 2, 4)))
+        for kingdoms in ((), (4, 2), (4, 10), (2, 10), (4, 2, 10, 3)):
+            self.assertFalse(route.has_lake_painting_route(kingdoms))
+
 
 if __name__ == "__main__":
     unittest.main()

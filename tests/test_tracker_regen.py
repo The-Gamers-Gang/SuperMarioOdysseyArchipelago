@@ -186,6 +186,16 @@ class TrackerRegenTest(unittest.TestCase):
         self.assertEqual(world.options.goal.value, 15)
         self.assertEqual(world.options.capture_sanity.value, 1)
 
+    def test_lake_painting_regen_requires_the_original_slot_marker(self):
+        slot = {"MoonCounts": {"lake": 8}, "ShortKingdomRoute": [4, 2, 10, 8]}
+        world = self._world({"Super Mario Odyssey": slot})
+        world.create_regions()
+        self.assertFalse(world.lake_painting)
+
+        slot[self.world_module.LAKE_PAINTING_SLOT_KEY] = True
+        world.create_regions()
+        self.assertTrue(world.lake_painting)
+
     def test_regen_restores_shop_mode_when_room_has_local_shops(self):
         world = self._world({
             "Super Mario Odyssey": {

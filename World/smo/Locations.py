@@ -2024,6 +2024,13 @@ special_locations_table = {
     **loc_Darker
 }
 
+LAKE_PAINTING_CHECK = "Lake Kingdom - Courtyard Painting"
+LAKE_PAINTING_ID = 3600
+LAKE_PAINTING_MOONS = frozenset((
+    loc_Sand_Revisit["Sand Kingdom - Secret Path to Tostarena!"],
+    loc_Luncheon_Post_Wooded["Luncheon Kingdom - Secret Path to Mount Volbono!"],
+))
+
 locations_table = {
     **base_locations_table,
     **post_game_locations_table,
@@ -2031,8 +2038,12 @@ locations_table = {
     **shop_locations_table,
     **loc_Post_Cloud,
     **loc_Moon_Post_Moon,
-    **loc_Captures
+    **loc_Captures,
+    LAKE_PAINTING_CHECK: LAKE_PAINTING_ID,
 }
+
+PAINTING_MOON_IDS = frozenset(location_id for name, location_id in locations_table.items()
+                              if " - Secret Path to " in name)
 
 locations_list = [
     loc_Cap,
