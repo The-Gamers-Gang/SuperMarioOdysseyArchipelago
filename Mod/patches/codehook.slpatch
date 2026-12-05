@@ -37,6 +37,11 @@ B59E28 B seadPrintHook // sead::system::print
 1F2A2C MOV W0, #1 // patches checkpoint system to always allow warping
 216FAC MOV W0, #0 // disables AppearSwitchTimer's camera switch
 
+// CityWorldUndergroundMachine::exeMoveSign() signals SwitchDemoDoneOn at
+// 60 frames remaining. Catch an update that crosses that frame as well.
+// After FCMP, skip on greater-than or unordered. tryOnStageSwitch is idempotent.
+24DD90 A8 00 00 54 // B.HI to the existing continuation at 24DDA4
+
 // Puppet Actor Setup
 4B5E30 B ProjectActorFactory // patches actor factory ctor with custom matching factory
 4CA0E4 BL initPuppetActors
