@@ -13,6 +13,7 @@ for name, path in (("_smo_transport", root), ("_smo_transport.Connector", root /
     sys.modules[name] = package
 packets = importlib.import_module("_smo_transport.Connector.Packets")
 transport = importlib.import_module("_smo_transport.Connector.Transport")
+data = importlib.import_module("_smo_transport.Connector.Data")
 Packet, Kind = packets.Packet, packets.PacketType
 guid = bytes(range(16))
 
@@ -26,6 +27,28 @@ def slot():
 def item(location):
     return Packet(guid, packet_type=Kind.Check,
                   packet_data=[location, packets.ItemType.Moon, 1, "", "", 0])
+
+
+class ConnectorGoalTest(unittest.TestCase):
+    def test_completion_reward_is_a_flag(self):
+        self.assertEqual(data.inverse_flag_items[39], "Beat the Game")
+        self.assertEqual(data.get_item_type(39), -4)
+
+    def test_every_current_goal_uses_its_apworld_location(self):
+        from test_tracker_regen import _load_world
+
+        world = _load_world()
+        player_module = importlib.import_module(f"{world.__name__}.Connector.Player")
+        options = importlib.import_module(f"{world.__name__}.Options")
+        player = player_module.SMOPlayer()
+        self.assertFalse(player.check_goal(2499))
+        expected = {"sand": 560, "lake": 424, "metro": 95, "luncheon": 290,
+                    "moon": 2499, "dark": 1055, "darker": 1061}
+        for goal, location in expected.items():
+            with self.subTest(goal=goal):
+                player.goal = options.Goal.from_any(goal).value
+                self.assertTrue(player.check_goal(location))
+                self.assertFalse(player.check_goal(22))
 
 
 class ConnectorTransportTest(unittest.IsolatedAsyncioTestCase):

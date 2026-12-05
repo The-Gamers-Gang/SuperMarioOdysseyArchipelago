@@ -344,6 +344,11 @@ class SMOContext(CommonContext):
                 self.death_link_enabled = self.slot_data["death_link"]
                 self.logged_in = True
 
+                # A previous connection may have recorded the goal check before
+                # the server processed the separate status update.
+                if any(self.player_data.check_goal(location) for location in self.checked_locations):
+                    self.server_msgs.append({"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL})
+
                 if self.death_link_enabled:
                     self.server_msgs.append({"cmd" : "ConnectUpdate", "tags" : ["AP", "DeathLink"]})
                 self.server_msgs.append({"cmd" : "Get", "keys" : [f"{self.player.name}_scenarios"]})
