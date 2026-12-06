@@ -113,6 +113,26 @@ class ConnectorTransportTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(packets.ConnectPacket(packet_bytes=bytes(38) + b"\x01").supports_permits)
         self.assertFalse(packets.ConnectPacket(packet_bytes=bytes(38) + b"\x02").supports_permits)
 
+    def test_victory_capability_preserves_the_permit_handshake(self):
+        legacy = bytearray(38) + b"\x01"
+        legacy[4:6] = b"\xff\xff"
+        updated = legacy.copy()
+        updated[4:6] = b"\xfe\xff"
+        self.assertEqual(legacy[38:], updated[38:])
+        self.assertFalse(packets.ConnectPacket(packet_bytes=legacy).supports_victory)
+        peer = packets.ConnectPacket(packet_bytes=updated)
+        self.assertTrue(peer.supports_permits)
+        self.assertTrue(peer.supports_victory)
+
+    def test_victory_state_preserves_room_and_confirmation_bit(self):
+        state = (1 << 63) | 0x123456789
+        wire = Packet(guid, packet_type=Kind.VictoryState, packet_data=[state]).serialize()
+        frame = Packet(bytearray(), header_bytes=wire[:packets.PacketHeader.SIZE])
+        frame.deserialize(wire[packets.PacketHeader.SIZE:])
+        self.assertEqual(frame.packet.state, state)
+        with self.assertRaises(ValueError):
+            frame.deserialize(wire[packets.PacketHeader.SIZE:-1])
+
     def test_newly_queued_packets_remain_for_the_next_batch(self):
         first, route = item(22), slot()
         queue = [first]

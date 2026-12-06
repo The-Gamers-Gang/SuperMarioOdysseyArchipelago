@@ -27,6 +27,7 @@ class PacketType(Enum):
     ShineReplace : short = 20
     ShineColor : short = 21
     PermitState : short = 24
+    VictoryState : short = 25
     #UDPInit : short = 26
     #HolePunch : short = 27
 
@@ -328,6 +329,16 @@ class PermitStatePacket:
         return self.mask.to_bytes(self.SIZE, "little")
 
 
+class VictoryStatePacket:
+    SIZE = 8
+
+    def __init__(self, state):
+        self.state = state
+
+    def serialize(self):
+        return self.state.to_bytes(self.SIZE, "little")
+
+
 
 
 #endregion
@@ -569,6 +580,7 @@ class ConnectPacket:
 
     def __init__(self, packet_bytes : bytearray = None , connection_type : ConnectionType = ConnectionType.Connect):
         self.supports_permits = False
+        self.supports_victory = False
         if packet_bytes:
             self.deserialize(packet_bytes)
         else:
@@ -587,6 +599,7 @@ class ConnectPacket:
         self.connection_type = ConnectionType(int.from_bytes(data[0:4],"little"))
         # Native PlayerConnect sends a four-byte type, u16 player limit, and 32-byte name.
         self.supports_permits = data[38:] == bytes((PERMIT_PROTOCOL,))
+        self.supports_victory = self.supports_permits and int.from_bytes(data[4:6], "little") == 0xfffe
 
 class DisconnectPacket:
     # Empty Packet just to signal disconnect
@@ -677,6 +690,8 @@ class Packet:
                         kingdom_permits=packet_data[17] if len(packet_data) > 17 else False)
                 case PacketType.PermitState:
                     self.packet = PermitStatePacket(packet_data[0])
+                case PacketType.VictoryState:
+                    self.packet = VictoryStatePacket(packet_data[0])
                 case PacketType.ArchipelagoChat:
                     self.packet = ChatMessagePacket(messages=packet_data[0])
                 case PacketType.Check:
@@ -709,6 +724,10 @@ class Packet:
                 if len(data) != PermitStatePacket.SIZE:
                     raise ValueError("Bad PermitState packet size.")
                 self.packet = PermitStatePacket(int.from_bytes(data, "little"))
+            case PacketType.VictoryState:
+                if len(data) != VictoryStatePacket.SIZE:
+                    raise ValueError("Bad VictoryState packet size.")
+                self.packet = VictoryStatePacket(int.from_bytes(data, "little"))
             # case PacketType.Command:
             #     self.packet = CommandP()
             case PacketType.Check:

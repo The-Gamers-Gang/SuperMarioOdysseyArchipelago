@@ -41,6 +41,7 @@ enum PacketType : short {
     UDPINIT,
     HOLEPUNCH,
     PERMITSTATE,
+    VICTORYSTATE,
     End // end of enum for bounds checking
 };
 
@@ -71,6 +72,7 @@ USED static const char *packetNames[] = {
     "Udp Initialization",
     "Hole punch",
     "Kingdom Permit State",
+    "Moon Victory State",
     
 };
 

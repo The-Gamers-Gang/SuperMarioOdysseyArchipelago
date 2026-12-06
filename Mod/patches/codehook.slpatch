@@ -328,10 +328,11 @@ B59E28 B seadPrintHook // sead::system::print
     BL saveReadHook
 
 // Individual Save file edits
+5184BC BL resetFileProgress // GameDataFile::initializeData, originally initializeCheckpointTable
 5279B8: GameDataFile::tryWriteByByaml+ED8
-    BL saveFileWriteHook
+    BL saveFileWriteHookAbi
 51AB60: GameDataFile::tryReadByamlData+1C38
-    BL saveFileReadHook
+    BL saveFileReadHookAbi
 
 // WindowConfirm Edits
 99C758: // WindowConfirmWait:tryEnd+1C (Forces logic to ignore current nerve)

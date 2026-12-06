@@ -2,6 +2,7 @@ import asyncio
 import functools
 import typing
 from copy import deepcopy
+from hashlib import sha256
 
 import Utils
 from NetUtils import encode, NetworkPlayer, NetworkItem, JSONtoTextParser, JSONMessagePart, ClientStatus
@@ -18,6 +19,14 @@ from ..Locations import LAKE_PAINTING_ID, LAKE_PAINTING_MOONS, PAINTING_MOON_IDS
 from .Data import inverse_shop_items, shop_items, get_item_type, worlds, world_alias, valid_warps, inverse_worlds, \
     multi_moon_locations, world_prefixes
 from .Player import SMOPlayer
+
+MOON_VICTORY_LOCATION = 2499
+VICTORY_CONFIRMED = 1 << 63
+
+
+def victory_room_id(seed_name: str, team: int, slot: int) -> int:
+    digest = sha256(f"{team}:{slot}:{seed_name}".encode()).digest()
+    return (int.from_bytes(digest[:8], "little") & (VICTORY_CONFIRMED - 1)) or 1
 
 
 message_types = [
@@ -102,6 +111,8 @@ class SMOContext(CommonContext):
         self.connected_msg = None
         self.game_connected : bool = False
         self.game_supports_permits = False
+        self.game_supports_victory = False
+        self.victory_room = 0
         self.last_permit_mask = None
         self.awaiting_info : bool = False
         self.full_inventory: List[Any] = []
@@ -134,6 +145,7 @@ class SMOContext(CommonContext):
         return "Connected to Super Mario Odyssey"
 
     async def disconnect(self, allow_autoreconnect: bool = False):
+        self.logged_in = False
         await super().disconnect(allow_autoreconnect)
 
     async def disconnect_proxy(self):
@@ -169,6 +181,10 @@ class SMOContext(CommonContext):
     def messages_for_room(self):
         lake_painting = self.room_has_lake_painting()
         for message in self.server_msgs:
+            if "smo_victory_room" in message:
+                if message["smo_victory_room"] != self.victory_room:
+                    continue
+                message = {key: value for key, value in message.items() if key != "smo_victory_room"}
             if message.get("cmd") != "LocationChecks":
                 yield message
                 continue
@@ -182,6 +198,33 @@ class SMOContext(CommonContext):
                 locations.append(location_id)
             if locations:
                 yield {**message, "locations": locations}
+
+    def forward_victory_state(self):
+        self.proxy_msgs = [packet for packet in self.proxy_msgs
+                           if packet.header.packet_type != PacketType.VictoryState]
+        if not self.game_supports_victory or not self.victory_room or not self.logged_in:
+            return
+        confirmed = (MOON_VICTORY_LOCATION in self.checked_locations
+                     or MOON_VICTORY_LOCATION not in self.server_locations)
+        state = self.victory_room | (VICTORY_CONFIRMED if confirmed else 0)
+        self.proxy_msgs.append(Packet(guid=self.proxy_guid, packet_type=PacketType.VictoryState,
+                                      packet_data=[state]))
+
+    def accept_victory(self, room: int):
+        if (not self.game_supports_victory or not self.logged_in
+                or not room or room != self.victory_room
+                or MOON_VICTORY_LOCATION not in self.server_locations):
+            return
+        if MOON_VICTORY_LOCATION not in self.checked_locations:
+            message = {"cmd": "LocationChecks", "locations": [MOON_VICTORY_LOCATION], "smo_victory_room": room}
+            if message not in self.server_msgs:
+                self.server_msgs.append(message)
+        else:
+            self.forward_victory_state()
+        if self.player_data.check_goal(MOON_VICTORY_LOCATION):
+            message = {"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL, "smo_victory_room": room}
+            if message not in self.server_msgs:
+                self.server_msgs.append(message)
 
     def handle_shop_purchase(self, item_type: ItemType, shop_index: int) -> None:
         if item_type == ItemType.Cap:
@@ -416,6 +459,8 @@ class SMOContext(CommonContext):
                 self.player_data.goal = self.slot_data["goal"]
                 self.death_link_enabled = self.slot_data["death_link"]
                 self.logged_in = True
+                self.victory_room = victory_room_id(self.seed_name, json["team"], json["slot"])
+                self.forward_victory_state()
 
                 # A previous connection may have recorded the goal check before
                 # the server processed the separate status update.
@@ -440,6 +485,8 @@ class SMOContext(CommonContext):
                     json["players"] = []
 
                 self.server_msgs.append(json)
+                if MOON_VICTORY_LOCATION in json.get("checked_locations", ()):
+                    self.forward_victory_state()
 
             case "ReceivedItems":
                 if self.slot_data.get(PERMIT_KEY):
@@ -451,20 +498,22 @@ class SMOContext(CommonContext):
                     return
 
 
-                if args["index"] == 0:
+                start = args["index"]
+                items = args["items"]
+                if start == 0:
                     self.full_inventory.clear()
                     # not sure if this is needed?
                     self.player_data.reset_moons()
                     self.player_data.item_index = 0
                     print("Accept full inventory.")
 
-                if args["index"] != self.player_data.item_index:
+                if start != self.player_data.item_index:
                     print("Next index mismatch, syncing.")
                     self.server_msgs.append({"cmd" : "Sync"})
-                else:
-                    self.player_data.item_index += 1
+                    return
 
-                for item in args["items"]:
+                self.player_data.item_index = start + len(items)
+                for index, item in enumerate(items, start):
                     net_item = NetworkItem(*item)
                     self.full_inventory.append(net_item)
 
@@ -472,7 +521,6 @@ class SMOContext(CommonContext):
                         continue  # PermitState replaces the full set, including on reconnect.
                     packet = None
                     item_type = get_item_type(net_item.item)
-                    index = args["index"]
                     match item_type:
                         # Moons
                         case -1:
@@ -532,8 +580,6 @@ class SMOContext(CommonContext):
                                 self.proxy_msgs.append(packet)
                         else:
                             self.proxy_msgs.append(packet)
-
-                self.server_msgs.append(args)
 
             case "RoomInfo":
                 self.seed_name = args["seed_name"]
@@ -628,6 +674,7 @@ async def handle_proxy(reader : asyncio.StreamReader, writer : asyncio.StreamWri
                 ctx.disconnect_timer = 30
             if packet.header.packet_type == PacketType.Connect:
                 ctx.game_supports_permits = packet.packet.supports_permits
+                ctx.game_supports_victory = packet.packet.supports_victory
             if ctx.slot_data.get(PERMIT_KEY) and not ctx.game_supports_permits:
                 logger.error("This room uses Kingdom Permits. Install the matching Odyssey game mod.")
                 break
@@ -652,6 +699,7 @@ async def handle_proxy(reader : asyncio.StreamReader, writer : asyncio.StreamWri
                         ctx.forward_slot_data()
                         if ctx.player_data.current_home_stage in world_prefixes:
                             ctx.forward_shine_data()
+                    ctx.forward_victory_state()
                     ctx.server_msgs.append({"cmd": "Sync"})
 
                 case PacketType.Disconnect:
@@ -688,6 +736,9 @@ async def handle_proxy(reader : asyncio.StreamReader, writer : asyncio.StreamWri
                             location_id = packet.packet.location_id + 3701
                             ctx.server_msgs.append({"cmd": "LocationChecks", "locations": [location_id]})
                         # Add Regional Coin
+
+                case PacketType.VictoryState:
+                    ctx.accept_victory(packet.packet.state)
 
                 case PacketType.DeathLink:
                     if ctx.death_link_enabled:
