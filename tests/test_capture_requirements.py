@@ -22,6 +22,24 @@ class CaptureRequirementsTest(unittest.TestCase):
         for name in ("Fork Flickin' to the Summit", "Fork Flickin' Detour"):
             self.assertEqual(rules[f"Luncheon Kingdom - {name}"], ("Lava Bubble", "Volbonan"))
 
+    def test_seaside_lighthouse_seal_accepts_either_capture_route(self):
+        options = SimpleNamespace(
+            goal=self.options.Goal.from_any("moon"),
+            capture_sanity=self.options.CaptureSanity.from_any(True),
+        )
+        rules = dict(self.world_module.capture_location_requirements(options))
+        rule = self.world_module.CaptureRule(1, *rules["Seaside Kingdom - The Lighthouse Seal"])
+
+        for inventory, reachable in (
+            (set(), False),
+            ({"Cheep Cheep (Snow Kingdom)"}, False),
+            ({"Cheep Cheep"}, True),
+            ({"Gushen"}, True),
+        ):
+            with self.subTest(inventory=inventory):
+                state = SimpleNamespace(has_any=lambda items, player: bool(inventory.intersection(items)))
+                self.assertEqual(rule(state), reachable)
+
     def test_capture_rules_reference_registered_locations_and_unlocks(self):
         options = SimpleNamespace(
             goal=self.options.Goal.from_any("darker"),
