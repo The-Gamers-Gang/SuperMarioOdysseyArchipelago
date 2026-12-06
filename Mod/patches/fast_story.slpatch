@@ -13,12 +13,13 @@
 4EFAE8 BL fastStoryStageTriggerShim
 4EFE28 BL fastStoryStageDecideShim
 
-// NPC-only text reveal and paged advance; these are not selection inputs.
+// Only the Odyssey's DemoChangeWorldScene talk nerve enables auto-advance.
+4A77E0 B fastStoryTravelTalk
 20DF2C BL fastStoryTalkRevealAbi
 20E0A8 BL fastStoryTalkAdvanceAbi
 
-// Crazy Cap ordinary + new-item greetings only, not transactions or receipts.
-317A60 BL fastStoryShopRevealAbi
-317DDC BL fastStoryShopRevealAbi
-317B40 BL fastStoryShopGreetingDoneAbi
-317EA4 BL fastStoryShopGreetingDoneAbi
+// The in-kingdom talk state can also enter the shared demo skip state.
+// Retain native input through the talk nerve and both confirmation paths.
+4F32AC B fastStoryKingdomTalk
+4F3140 BL fastStoryKingdomTalkSkipUpdate
+4F32E0 BL fastStoryKingdomTalkSkipUpdate
