@@ -21,6 +21,7 @@ void put(std::array<unsigned char, Size>& storage, std::size_t offset, T value) 
 bool rs::isTriggerAppearSkipGuide(const al::IUseSceneObjHolder*) { return nativeInput; }
 bool rs::isTriggerDemoCancel(const al::IUseSceneObjHolder*) { return nativeInput; }
 bool rs::isTriggerUiDecide(const al::IUseSceneObjHolder*) { return nativeInput; }
+bool fastStoryIsInKingdomTalk() { return false; }
 bool al::WindowConfirm::tryUp() {
     ++moves;
     if (moveReady) {
