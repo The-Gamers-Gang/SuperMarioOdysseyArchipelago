@@ -28,3 +28,11 @@ struct PACKED SlotData : Packet {
 struct PACKED PermitState : Packet {
     std::uint16_t mask;
 };
+
+struct PACKED VictoryState : Packet {
+    VictoryState() : Packet() {
+        mType = PacketType::VICTORYSTATE;
+        mPacketSize = sizeof(VictoryState) - sizeof(Packet);
+    }
+    std::uint64_t state = 0;
+};

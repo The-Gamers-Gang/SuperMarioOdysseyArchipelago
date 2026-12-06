@@ -11,6 +11,7 @@
 #include "logger.hpp"
 #include "rs/util.hpp"
 #include "server/Client.hpp"
+#include "server/SaveProgress.hpp"
 #include "al/byaml/ByamlIter.h"
 #include "al/util.hpp"
 #include "game/Actors/WorldEndBorderKeeper.h"
@@ -70,46 +71,43 @@ bool saveReadHook(int* padRumbleInt, al::ByamlIter const& saveByml, char const* 
     return al::tryGetByamlS32(padRumbleInt, saveByml, padRumbleKey);
 }
 
-// GameDataFile::tryWriteByByaml
-// 
-// GameDataFile::tryReadByamlData line 198
-void saveFileWriteHook(al::ByamlWriter* saveByaml)
-{
-    for (int i = 0; i < 17; i++) {
-        sead::FixedSafeString<18> label;
-        label = "World";
-        if (i / 10 > 0) {
-            label.append(static_cast<char>(48 + i / 10));
-        }
-        label.append(static_cast<char>(48 + i % 10));
-        label.append("Scenario");
-        saveByaml->addInt(label.cstr(), Client::getScenario(i));
-    }
-
+extern "C" void saveFileWriteHook(al::ByamlWriter* saveByaml, const GameDataFile* file) {
+    SaveProgress::write(file, *saveByaml);
     saveByaml->pop();
-   
 }
 
-bool saveFileReadHook(al::ByamlIter *saveByaml, bool* firstNetworkBool, char const* firstNetworkKey)
-{
-    int data = 0;
-
-    for (int i = 0; i < 17; i++) {
-        sead::FixedSafeString<18> label;
-        label = "World";
-        if (i / 10 > 0) {
-            label.append(static_cast<char>(48 + i / 10));
-        }
-        label.append(static_cast<char>(48 + i % 10));
-        label.append("Scenario");
-        if (saveByaml->tryGetIntByKey(&data, label.cstr())) {
-            Client::setScenario(i, data);
-        }
-    }
-
+extern "C" bool saveFileReadHook(const al::ByamlIter* saveByaml, bool* firstNetworkBool,
+                                 const char* firstNetworkKey, const GameDataFile* file) {
+    SaveProgress::load(file, *saveByaml);
     return saveByaml->tryGetBoolByKey(firstNetworkBool, firstNetworkKey);
 }
 
+void resetFileProgress(GameDataFile* file) {
+    SaveProgress::reset(file);
+    file->initializeCheckpointTable();
+}
+
+#if defined(__aarch64__)
+// Odyssey 1.0.0 keeps the owning GameDataFile in x20 during serialization
+// and x21 during deserialization. Keep the original arguments intact.
+asm(R"(
+    .pushsection .text.SaveProgress, "ax"
+    .balign 4
+    .global _Z20saveFileWriteHookAbiv
+    .type _Z20saveFileWriteHookAbiv, %function
+_Z20saveFileWriteHookAbiv:
+    mov x1, x20
+    b saveFileWriteHook
+    .size _Z20saveFileWriteHookAbiv, .-_Z20saveFileWriteHookAbiv
+    .global _Z19saveFileReadHookAbiv
+    .type _Z19saveFileReadHookAbiv, %function
+_Z19saveFileReadHookAbiv:
+    mov x3, x21
+    b saveFileReadHook
+    .size _Z19saveFileReadHookAbiv, .-_Z19saveFileReadHookAbiv
+    .popsection
+)");
+#endif
 
 bool registerShineToList(Shine* shineActor) {
 

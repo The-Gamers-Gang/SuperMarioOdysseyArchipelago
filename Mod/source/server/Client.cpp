@@ -1,4 +1,5 @@
 #include "server/Client.hpp"
+#include "server/SaveProgress.hpp"
 #include "al/layout/SimpleLayoutAppearWaitEnd.h"
 #include "al/util/LiveActorUtil.h"
 #include "game/SaveData/SaveDataAccessFunction.h"
@@ -60,7 +61,6 @@ Client::Client() {
     apChatLine2 = "";
     apChatLine3 = "";
     
-    worldScenarios.fill(1);
     worldPayCounts.fill(-1);
 
     collectedShines.fill(0);
@@ -407,6 +407,9 @@ void Client::readFunc() {
                 break;
             case PacketType::PERMITSTATE:
                 updatePermitState(static_cast<const PermitState*>(curPacket));
+                break;
+            case PacketType::VICTORYSTATE:
+                updateVictoryState(static_cast<const VictoryState*>(curPacket));
                 break;
             case PacketType::APINFO:
                 addApInfo((ApInfo*)curPacket);
@@ -763,22 +766,22 @@ void Client::sendCaptureInfPacket(const PlayerActorHakoniwa* player) {
 void Client::resendInitPackets() {
     // CostumeInfPacket
     if (lastCostumeInfPacket.mUserID == mUserID) {
-        mSocket->queuePacket(&lastCostumeInfPacket);
+        mSocket->queuePacket(new (mHeap) CostumeInf(lastCostumeInfPacket));
     }
 
     // GameInfPacket
     if (lastGameInfPacket != emptyGameInfPacket) {
-        mSocket->queuePacket(&lastGameInfPacket);
+        mSocket->queuePacket(new (mHeap) GameInf(lastGameInfPacket));
     }
 
     // TagInfPacket
     if (lastTagInfPacket.mUserID == mUserID) {
-        mSocket->queuePacket(&lastTagInfPacket);
+        mSocket->queuePacket(new (mHeap) TagInf(lastTagInfPacket));
     }
 
     // CaptureInfPacket
     if (lastCaptureInfPacket.mUserID == mUserID) {
-        mSocket->queuePacket(&lastCaptureInfPacket);
+        mSocket->queuePacket(new (mHeap) CaptureInf(lastCaptureInfPacket));
     }
 }
 
@@ -1067,7 +1070,8 @@ void Client::sendToStage(ChangeStagePacket* packet) {
         GameDataHolderAccessor accessor(mSceneInfo->mSceneObjHolder);
 
         if (packet->scenarioNo > 0) {
-            setScenario(accessor.mData->mWorldList->tryFindWorldIndexByStageName(packet->changeStage), packet->scenarioNo);
+            SaveProgress::setScenario(accessor.mData->mGameDataFile,
+                accessor.mData->mWorldList->tryFindWorldIndexByStageName(packet->changeStage), packet->scenarioNo);
         }
 
         Logger::log("Sending Player to %s at Entrance %s in Scenario %d\n", packet->changeStage,
@@ -1205,11 +1209,12 @@ void Client::setStageInfo(GameDataHolderAccessor holder) {
 }
 
 void Client::sendStage(GameDataHolderWriter writer, const ChangeStageInfo* stageInfo) {
-    if (sInstance)
+    if (sInstance && writer.mData)
     {
-        GameDataHolderAccessor accessor(sInstance->mCurStageScene);
+        GameDataHolderAccessor accessor;
+        accessor.mData = writer.mData;
 
-        setScenario(stageInfo->changeStageName.cstr(), stageInfo->scenarioNo);
+        setScenario(writer.mData->mGameDataFile, stageInfo->changeStageName.cstr(), stageInfo->scenarioNo);
         //setMessage(1, "onGrandShineStageChange");
         //setMessage(2, stageInfo->changeStageName.cstr());
 
@@ -1249,86 +1254,31 @@ void Client::sendChangeStagePacket(GameDataHolderAccessor accessor) {
     sInstance->mSocket->queuePacket(packet);
 }
 
-void Client::setScenario(int worldID, int scenario)
-{
-    if (!sInstance) {
-        Logger::log("Static Instance is Null!\n");
-        return;
-    }
-
-    sInstance->worldScenarios[worldID] = scenario;
-
-}
-
-bool Client::setScenario(const char* worldName, int scenario) {
-    if (!sInstance) {
-        Logger::log("Static Instance is Null!\n");
+bool Client::setScenario(GameDataFile* file, const char* worldName, int scenario) {
+    if (!file || !file->mGameDataHolder)
         return false;
-    }
 
-    GameDataHolderAccessor accessor(sInstance->mCurStageScene);
-
-    int worldID = accessor.mData->mWorldList->tryFindWorldIndexByStageName(worldName);
-    if (scenario == -1)
-    {
-        //setMessage(3, "ChangeStageInfo failed to init");
-    }
-
-    // Exclude revisitable scenarios like festival
-    if (!(al::isEqualString(worldName, "CityWorldHomeStage") && scenario == 3)) {
-        if (scenario != getScenario(worldID) &&
-            scenario <= accessor.mData->mWorldList->getMoonRockScenarioNo(worldID) &&
-            !GameDataFunction::isUnlockedWorld(accessor, worldID)) {
-            if (getScenario(worldID) < scenario) {
-                //setMessage(1, "Scenario Updated");
-                setScenario(worldID, scenario);
-            }
-            return true;
-        }
-    }
-    return false;
-}
-
-int Client::getScenario(const char* worldName)
-{
-    if (!sInstance) {
-        Logger::log("Static Instance is Null!\n");
-        return -1;
-    }
-
-    GameDataHolderAccessor accessor(sInstance->mCurStageScene);
-
-    int worldID = accessor.mData->mWorldList->tryFindWorldIndexByStageName(worldName);
-
-    /*if (sInstance->worldScenarios[worldID] < GameDataFunction::getWorldScenarioNo(accessor, worldID))
-    {
-        setScenario(worldID, GameDataFunction::getWorldScenarioNo(accessor, worldID));
-    }*/
-    return sInstance->worldScenarios[worldID];
-
-}
-
-int Client::getScenario(int worldID)
-{
-    if (!sInstance) {
-        Logger::log("Static Instance is Null!\n");
-        return -1;
-    }
-
-    return sInstance->worldScenarios[worldID];
-}
-
-bool Client::sendCorrectScenario(const ChangeStageInfo* stageInfo)
-{
-    if (!sInstance) {
-        Logger::log("Static Instance is Null!\n");
+    auto* worldList = file->mGameDataHolder->mWorldList;
+    const int world = worldList->tryFindWorldIndexByStageName(worldName);
+    if (world < 0 || (al::isEqualString(worldName, "CityWorldHomeStage") && scenario == 3))
         return false;
-    }
 
-    GameDataHolderAccessor accessor(sInstance->mCurStageScene);
+    const int savedScenario = SaveProgress::scenario(file, world);
+    if (scenario == savedScenario || scenario > worldList->getMoonRockScenarioNo(world)
+            || file->isUnlockedWorld(world))
+        return false;
+    if (scenario > savedScenario)
+        SaveProgress::setScenario(file, world, scenario);
+    return true;
+}
+
+bool Client::sendCorrectScenario(GameDataFile* file, const ChangeStageInfo* stageInfo) {
+    GameDataHolderAccessor accessor;
+    accessor.mData = file->mGameDataHolder;
     const char* stage = stageInfo->changeStageName.cstr();
+    const int world = accessor.mData->mWorldList->tryFindWorldIndexByStageName(stage);
     ChangeStageInfo info(accessor.mData, stageInfo->changeStageId.cstr(), stage,
-                         false, getScenario(stage), static_cast<ChangeStageInfo::SubScenarioType>(0));
+                         false, SaveProgress::scenario(file, world), static_cast<ChangeStageInfo::SubScenarioType>(0));
     return GameDataFunction::tryChangeNextStage(accessor, &info);
 }
 
@@ -1570,36 +1520,17 @@ void Client::updateSentShines(ShineChecks* packet)
 }
 
 int Client::getWorldUnlockCount(int worldId) {
-    if (!sInstance) {
-        Logger::log("Static Instance is Null!\n");
-        return 0;
-    }
-
+    if (!sInstance || worldId < 0 || static_cast<size_t>(worldId) >= sInstance->worldPayCounts.size())
+        return -1;
     return sInstance->worldPayCounts[worldId];
 }
 
-void Client::addShine(int uid)
-{
-    if (!sInstance) {
-        Logger::log("Static Instance is Null!\n");
+void Client::addShine(int uid) {
+    if (!sInstance)
         return;
-    }
-
-    int shines = sInstance->collectedShines[uid / 32];
-
-    int index = (uid / 32) * 32;
-    int i = 1;
-    while (i > 0) {
-        if (index == uid) {
-            shines = shines | i;
-            break;
-        }
-        i = i << 1;
-        index += 1;
-    }
-
-
-    sInstance->collectedShines[uid / 32] = shines;
+    auto& words = sInstance->collectedShines;
+    if (uid >= 0 && static_cast<size_t>(uid / 32) < words.size())
+        words[uid / 32] |= std::uint32_t{1} << (uid % 32);
 }
 
 void Client::setRecentShine(Shine* curShine)
@@ -1611,26 +1542,12 @@ void Client::setRecentShine(Shine* curShine)
     sInstance->recentShine = curShine;
 }
 
-bool Client::hasShine(int uid)
-{
-    if (!sInstance) {
-        Logger::log("Static Instance is Null!\n");
+bool Client::hasShine(int uid) {
+    if (!sInstance)
         return false;
-    }
-
-    int shines = sInstance->collectedShines[uid / 32];
-
-    int index = (uid / 32) * 32;
-    int i = 1;
-    while (i > 0) {
-        if (index == uid) {
-            shines = shines & i;
-            return (shines == i);
-        }
-        i = i << 1;
-        index += 1;
-    }
-    return false;
+    const auto& words = sInstance->collectedShines;
+    return uid >= 0 && static_cast<size_t>(uid / 32) < words.size()
+        && (words[uid / 32] & (std::uint32_t{1} << (uid % 32))) != 0;
 }
 
 int Client::getShineChecks(int index)
@@ -3340,6 +3257,41 @@ void Client::updatePermitState(const PermitState* packet) {
     kingdomPermitMask.store(mask, std::memory_order_relaxed);
 }
 
+void Client::recordMoonVictory() {
+    auto* client = sInstance;
+    const auto state = client ? client->victoryRoomState.load() : 0;
+    const auto room = state & ~SaveProgress::VictoryConfirmed;
+    auto* holder = client ? client->mHolder.mData : nullptr;
+
+    if (state & SaveProgress::VictoryConfirmed)
+        return;
+    if (holder && SaveProgress::recordVictory(holder->mGameDataFile, room)) {
+        holder->setRequireSave();
+        client->sendPendingVictory(state);
+    } else {
+        // Preserve the connected play path with an older connector.
+        sendCheckPacket(2499, -1);
+    }
+}
+
+void Client::sendPendingVictory(std::uint64_t state) {
+    if (!state || (state & SaveProgress::VictoryConfirmed) || !mHolder.mData
+        || !SaveProgress::needsVictory(mHolder.mData->mGameDataFile, state))
+        return;
+    auto* packet = new (mHeap) VictoryState();
+    packet->state = state;
+    mSocket->queuePacket(packet);
+}
+
+void Client::updateVictoryState(const VictoryState* packet) {
+    static_assert(sizeof(VictoryState) - sizeof(Packet) == 8);
+    if (packet->mPacketSize != 8)
+        return;
+    const auto state = packet->state;
+    victoryRoomState.store(state);
+    sendPendingVictory(state);
+}
+
 void Client::updateSlotData(SlotData* packet) {
     if (!sInstance) {
         Logger::log("Client Null!\n");
@@ -3405,6 +3357,20 @@ void Client::updateWorlds(UnlockWorld* packet)
  */
 void Client::update() {
     if (sInstance) {
+        if (++sInstance->victoryRetryFrames >= 60) {
+            sInstance->victoryRetryFrames = 0;
+            auto* holder = sInstance->mHolder.mData;
+            const auto state = sInstance->victoryRoomState.load();
+            if (holder && state) {
+                const auto room = state & ~SaveProgress::VictoryConfirmed;
+                const bool bound = SaveProgress::setRoom(holder->mGameDataFile, room);
+                const bool cleared = (state & SaveProgress::VictoryConfirmed)
+                    && SaveProgress::confirmVictory(holder->mGameDataFile, room);
+                if (bound || cleared)
+                    holder->setRequireSaveFrame();
+                sInstance->sendPendingVictory(state);
+            }
+        }
         
         sInstance->mPuppetHolder->update();
 

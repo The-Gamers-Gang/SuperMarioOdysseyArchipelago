@@ -18,6 +18,7 @@
 #include "heap/seadHeap.h"
 #include "math/seadVector.h"
 #include "server/Client.hpp"
+#include "server/SaveProgress.hpp"
 #include "server/ShortGlobeTravel.hpp"
 #include "puppets/PuppetInfo.h"
 #include "actors/PuppetActor.h"
@@ -53,6 +54,8 @@ static int checksSyncTimer = 0;
 static bool isRecordCapture = false;
 static int updateCounterTimer = 0;
 
+int getUnlockShineNum(GameDataHolder*, bool*, int);
+
 void updatePlayerInfo(GameDataHolderAccessor holder, PlayerActorBase* playerBase, bool isYukimaru) {
     
     if (pInfSendTimer >= 3) {
@@ -69,7 +72,7 @@ void updatePlayerInfo(GameDataHolderAccessor holder, PlayerActorBase* playerBase
             al::LiveActor* curHack = playerBase->getPlayerHackKeeper()->currentHackActor;
             const char* hackName = playerBase->getPlayerHackKeeper()->getCurrentHackName();
             if (hackName != nullptr && !Client::hasCapture(hackName) && isRecordCapture) {
-                if (!(al::isEqualString(hackName, "ElectricWire") && Client::getScenario(0) < 2
+                if (!(al::isEqualString(hackName, "ElectricWire") && SaveProgress::scenario(holder.mData->mGameDataFile, 0) < 2
                     && GameDataFunction::getCurrentWorldId(holder) == 0)) {
                     //Client::setMessage(1, hackNamehackName);
                     if (!playerBase->getPlayerHackKeeper()->isActiveHackStartDemo()) {
@@ -95,7 +98,7 @@ void updatePlayerInfo(GameDataHolderAccessor holder, PlayerActorBase* playerBase
 
         if (!(al::isEqualString(GameDataFunction::tryGetCurrentMainStageName(holder),
                               "CapWorldHomeStage") &&
-              Client::getScenario(0) < 2) &&
+              SaveProgress::scenario(holder.mData->mGameDataFile, 0) < 2) &&
             rs::isExistShineChipWatcher(playerBase) &&
             rs::getShineChipCount(playerBase) > 0) {
             Client::startShineChipCount();
@@ -148,7 +151,7 @@ void updatePlayerInfo(GameDataHolderAccessor holder, PlayerActorBase* playerBase
                     if (GameDataFunction::isGotShine(holder, GameDataFunction::getWorldIndexClash(), i))
                         lostCount++;
                 }
-                if (lostCount < Client::getWorldUnlockCount(GameDataFunction::getWorldIndexClash())) {
+                if (lostCount < getUnlockShineNum(holder.mData, nullptr, GameDataFunction::getWorldIndexClash())) {
                     GameDataFunction::repairHome(holder);
                     GameDataFunction::unlockWorld(holder, GameDataFunction::getWorldIndexClash());
                 } else {
@@ -447,10 +450,10 @@ void drawMainHook(HakoniwaSequence* curSequence, sead::Viewport* viewport,
 }
 
 bool isGrabShine(GameDataHolderAccessor accessor, int shineIdx) {
-    GameDataFile::HintInfo* curHintInfo =
-        &accessor.mData->mGameDataFile->mShineHintList[shineIdx];
-    if (!curHintInfo->mIsGrand || (curHintInfo->mUniqueID == 159 && Client::getScenario(3) < 3)) {
-        if (curHintInfo->mUniqueID == 205 && Client::getScenario(1) > 1 ||
+    const auto* file = accessor.mData->mGameDataFile;
+    const auto* curHintInfo = &file->mShineHintList[shineIdx];
+    if (!curHintInfo->mIsGrand || (curHintInfo->mUniqueID == 159 && SaveProgress::scenario(file, 3) < 3)) {
+        if (curHintInfo->mUniqueID == 205 && SaveProgress::scenario(file, 1) > 1 ||
             curHintInfo->mUniqueID == 129)
         {
             return true;
@@ -617,13 +620,14 @@ static int getApUnlockShineNum(int worldId)
     const auto route = Client::getShortKingdomRoute();
     if (route.permits && shortCandidate(worldId) && shortRoutePosition(route, worldId) >= 0)
         return 0; // Ship readiness still follows the stock story. Permits govern travel.
-    return Client::getWorldUnlockCount(worldId >= 0 && worldId <= 16 ? worldId : 0);
+    return Client::getWorldUnlockCount(worldId);
 }
 
 int getUnlockShineNum(GameDataHolder* holder, bool* countTotal, int worldId)
 {
-    nativeFindUnlockShineNum(holder, countTotal, worldId);
-    return getApUnlockShineNum(worldId);
+    const int nativeQuota = nativeFindUnlockShineNum(holder, countTotal, worldId);
+    const int apQuota = getApUnlockShineNum(worldId);
+    return apQuota >= 0 ? apQuota : nativeQuota;
 }
 
 int getUnlockShineNumByGameDataFile(GameDataFile* file, bool* countTotal)
@@ -633,8 +637,10 @@ int getUnlockShineNumByGameDataFile(GameDataFile* file, bool* countTotal)
     if (countTotal)
         *countTotal = useTotal;
 
-    if (!useTotal)
-        return getApUnlockShineNum(file->mCurWorldID);
+    if (!useTotal) {
+        const int apQuota = getApUnlockShineNum(file->mCurWorldID);
+        return apQuota >= 0 ? apQuota : nativeQuota;
+    }
 
     // The stock postgame lookup selects the first locked special kingdom.
     const int dark = GameDataFunction::getWorldIndexSpecial1();
@@ -697,8 +703,8 @@ static bool applyStageChange(GameDataFile* file, const ChangeStageInfo* stageInf
     // Cap and Cascade shop moons keep their original scenario.
     const char* entrance = stageInfo->changeStageId.cstr();
     if (!al::isEqualString(entrance, "obj846") && !al::isEqualString(entrance, "obj1084")
-            && isPartOf(stage, "WorldHomeStage") && Client::setScenario(stage, stageInfo->scenarioNo))
-        return Client::sendCorrectScenario(stageInfo);
+            && isPartOf(stage, "WorldHomeStage") && Client::setScenario(file, stage, stageInfo->scenarioNo))
+        return Client::sendCorrectScenario(file, stageInfo);
 
     file->changeNextStage(stageInfo, raceType);
     return true;
@@ -718,9 +724,9 @@ static bool tryRouteStageChange(GameDataFile* file, const ChangeStageInfo* stage
     GameDataHolderWriter writer;
     writer.mData = file->mGameDataHolder;
     if (!unlocked) GameDataFunction::unlockWorld(writer, dest);
-    const int savedScenario = unlocked ? Client::getScenario(dest) : 1;
+    const int savedScenario = unlocked ? SaveProgress::scenario(file, dest) : 1;
     const int scenario = savedScenario > 0 ? savedScenario : 1;
-    Client::setScenario(dest, scenario);
+    SaveProgress::setScenario(file, dest, scenario);
 
     ChangeStageInfo routed(file->mGameDataHolder, "", stage, false, scenario,
                            static_cast<ChangeStageInfo::SubScenarioType>(0));
@@ -897,10 +903,6 @@ bool growOnPlant(GrowFlowerPot* thisPtr) {
 
 // _ZN16HakoniwaSequence15exeBootLoadDataEv = 0x50F29C - 0x50F304
 void onNewGameDemoStart(char* name, bool unkBool) {
-    for (int i = 0; i < 18; i++) {
-        Client::setScenario(i, 1);
-    }
-
     for (int i = 0; i < 25; i++) {
         Client::setShineChecks(i, 0);
     }
@@ -940,13 +942,9 @@ void onUnlockLost(GameDataHolderWriter writer, int worldIndex)
     return;
 }
 
-void onCreditsStart(al::Scene* thisPtr, const al::SceneInitInfo info) {
-
-    //Client::setScenario(GameDataFunction::getWorldIndexPeach(), 2);
-    Client::sendCheckPacket(2499, -1);
-    
+void onCreditsStart(al::Scene* thisPtr, const al::SceneInitInfo& info) {
+    Client::recordMoonVictory();
     thisPtr->initDrawSystemInfo(info);
-    return;
 }
 
 bool skipHackCutscene(DemoStateHackFirst* thisPtr, IUsePlayerHack** param_1, al::SensorMsg* param_2,
@@ -993,10 +991,8 @@ void stageInitHook(al::ActorInitInfo *info, StageScene *curScene, al::PlacementI
     }
 #endif
 
-    if (worldScenario > Client::getScenario(worldId))
-    {
-        Client::setScenario(worldId, worldScenario);
-    }
+    if (worldScenario > SaveProgress::scenario(accessor.mData->mGameDataFile, worldId))
+        SaveProgress::setScenario(accessor.mData->mGameDataFile, worldId, worldScenario);
 
 }
 

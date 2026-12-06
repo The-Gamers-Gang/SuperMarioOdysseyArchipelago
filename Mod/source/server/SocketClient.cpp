@@ -113,6 +113,9 @@ nn::Result SocketClient::init(const char* ip, u16 port) {
     static_assert(sizeof(PlayerConnect) - sizeof(Packet) == 38);
     static_assert(sizeof(PermitConnect) - sizeof(Packet) == 39);
     PermitConnect initPacket;
+    // The AP connector ignores the player limit. Keep the 39-byte permit
+    // handshake intact and use this value to advertise Moon victory recovery.
+    initPacket.maxPlayerCount = USHRT_MAX - 1;
     initPacket.mUserID = Client::getClientId();
     strcpy(initPacket.clientName, Client::getUsername().cstr());
 
@@ -544,14 +547,11 @@ void SocketClient::recvFunc() {
 
 bool SocketClient::queuePacket(Packet* packet) {
     if (socket_log_state == SOCKET_LOG_CONNECTED && mPacketQueueOpen) {
-        mSendQueue.push((s64)packet,
-                        sead::MessageQueue::BlockType::NonBlocking);  // as this is non-blocking, it
-                                                                      // will always return true.
-        return true;
-    } else {
-        mHeap->free(packet);
-        return false;
+        if (mSendQueue.push((s64)packet, sead::MessageQueue::BlockType::NonBlocking))
+            return true;
     }
+    mHeap->free(packet);
+    return false;
 }
 
 bool SocketClient::trySendQueue() {

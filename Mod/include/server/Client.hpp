@@ -153,11 +153,9 @@ class Client {
             return nullptr;
         }
 
-        static void setScenario(int worldID, int scenario);
-        static bool setScenario(const char* worldName, int scenario);
-        static int getScenario(const char* worldName);
-        static int getScenario(int worldID);
-        static bool sendCorrectScenario(const ChangeStageInfo* info);
+        static bool setScenario(GameDataFile* file, const char* worldName, int scenario);
+        static bool sendCorrectScenario(GameDataFile* file, const ChangeStageInfo* info);
+        static void recordMoonVictory();
 
         static void addShine(int uid);
         static bool hasShine(int uid);
@@ -269,6 +267,8 @@ class Client {
         void updateShineColor(ShineColor* packet);
         void updateShopReplace(ShopReplacePacket *packet);
         void updateSlotData(SlotData* packet);
+        void updateVictoryState(const VictoryState* packet);
+        void sendPendingVictory(std::uint64_t state);
         void updatePermitState(const PermitState* packet);
         void updateWorlds(UnlockWorld *packet);
         void receiveCheck(Check* packet);
@@ -318,13 +318,14 @@ class Client {
         std::atomic<std::uint16_t> kingdomPermitMask{0};
         bool regionals = false;
         bool captures = false;
-        sead::SafeArray<int, 17> worldScenarios;
         bool dying = false;
         bool apDeath = false;
-        int checkIndex = 0;
+        int checkIndex = -1;
+        std::atomic<std::uint64_t> victoryRoomState{0};
+        unsigned victoryRetryFrames = 0;
 
         // List of 37 ints to track which shine's have been grabbed
-        sead::SafeArray<int, 37> collectedShines;
+        sead::SafeArray<std::uint32_t, 37> collectedShines;
 
         // List of 11 u8s for tracking which caps and clothes have been grabbed
         sead::SafeArray<u8, 11> collectedOutfits;
