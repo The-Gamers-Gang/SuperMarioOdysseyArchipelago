@@ -521,6 +521,8 @@ def capture_location_requirements(options: SMOOptions):
         # Seaside
         yield "Seaside Kingdom - Love by the Seaside", ("Goomba",)
         yield "Seaside Kingdom - The Stone Pillar Seal", ("Gushen",)
+        # Swim the tunnel as Cheep Cheep or fly from the Stone Pillar as Gushen.
+        yield "Seaside Kingdom - The Lighthouse Seal", (("Cheep Cheep", "Gushen"),)
         yield "Seaside Kingdom - On the Cliff Overlooking the Beach", ("Gushen",)
         yield "Seaside Kingdom - Ride the Jetstream", ("Gushen",)
         yield "Seaside Kingdom - Good Job, Captain Toad!", ("Gushen",)
