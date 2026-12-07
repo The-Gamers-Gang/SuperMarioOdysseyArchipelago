@@ -68,14 +68,15 @@ void updatePlayerInfo(GameDataHolderAccessor holder, PlayerActorBase* playerBase
             Client::sendCaptureInfPacket((PlayerActorHakoniwa*)playerBase);
         }
         
-        if (Client::getCapturesFlag()) {
-            al::LiveActor* curHack = playerBase->getPlayerHackKeeper()->currentHackActor;
-            const char* hackName = playerBase->getPlayerHackKeeper()->getCurrentHackName();
+        // The Bound Bowl race actor has no Cappy capture keeper.
+        if (!isYukimaru && Client::getCapturesFlag()) {
+            PlayerHackKeeper* hackKeeper = playerBase->getPlayerHackKeeper();
+            const char* hackName = hackKeeper ? hackKeeper->getCurrentHackName() : nullptr;
             if (hackName != nullptr && !Client::hasCapture(hackName) && isRecordCapture) {
                 if (!(al::isEqualString(hackName, "ElectricWire") && SaveProgress::scenario(holder.mData->mGameDataFile, 0) < 2
                     && GameDataFunction::getCurrentWorldId(holder) == 0)) {
                     //Client::setMessage(1, hackNamehackName);
-                    if (!playerBase->getPlayerHackKeeper()->isActiveHackStartDemo()) {
+                    if (!hackKeeper->isActiveHackStartDemo()) {
                         bool tryEscape = false;
                         int nonKillCaptures[7] = {10, 13, 24, 25, 28, 29, 37};
                         for (int i = 0; i < 7; i++) {
@@ -86,9 +87,9 @@ void updatePlayerInfo(GameDataHolderAccessor holder, PlayerActorBase* playerBase
                             }
                         }
                         if (tryEscape) {
-                            playerBase->getPlayerHackKeeper()->tryEscapeHack();
+                            hackKeeper->tryEscapeHack();
                         } else {
-                            playerBase->getPlayerHackKeeper()->forceKillHack();
+                            hackKeeper->forceKillHack();
                         }
                         isRecordCapture = false;
                     }
