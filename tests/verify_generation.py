@@ -79,6 +79,18 @@ if __name__ == "__main__":
         replay = SMOPlayer()
         ids = [replay.get_next_moon(loc.item.code) for loc in mw.get_locations(1) if loc.item.name in moon_types]
         assert -1 not in ids and len(ids) == len(set(ids))
+    from worlds.smo.Items import outfits
+    assignments = []
+    for seed in (714, 714, 715):
+        mw = roll([dict(shop_sanity="shuffle", kingdoms_before_bowser=4,
+                        kingdom_permits=True, capture_sanity=True)], seed)
+        placed = {l.name: l.item.name for l in mw.get_locations(1)
+                  if l.name in outfits and l.address is not None}
+        assert sorted(placed) == sorted(placed.values())
+        assert any(name != reward for name, reward in placed.items())
+        assert mw.can_beat_game()
+        assignments.append(placed)
+    assert assignments[0] == assignments[1] and assignments[1] != assignments[2]
     for balance in (0, 50, 60):
         for seed in range(714, 724):
             mw = roll([dict(kingdoms_before_bowser=k, capture_sanity=True, kingdom_permits=True,

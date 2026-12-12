@@ -484,11 +484,14 @@ class SMOWorld(World):
                 else:
                     self.get_location(location).place_locked_item(self.create_item(location))
 
-        # Shop sanity shuffle
+        # Shuffle destinations and rewards independently. Only active outfit
+        # locations participate. Access to these shops depends on regions and
+        # moons, not on the outfit placed in the slot.
         if self.options.shop_sanity == "shuffle":
-            while len(item_names) > 0:
-                item = item_names.pop(self.random.randint(0, len(item_names) - 1))
-                self.get_location(item).place_locked_item(self.create_item(item))
+            rewards = item_names.copy()
+            self.random.shuffle(rewards)
+            for name, reward in zip(item_names, rewards):
+                self.get_location(name).place_locked_item(self.create_item(reward))
 
         if self.options.capture_sanity.value:
             active = {location.name for location in self.get_locations()}
