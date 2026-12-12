@@ -55,6 +55,8 @@ for path in args.archives:
             assert not (placed_permits or precollected & permits), (path, player, "permit in a linear seed")
         assert 2499 in locations, (path, player, "missing Moon goal")
         assert not examples_always_omitted & set(locations), (path, player, "disabled check was generated")
+        if slot_data.get("reachability_version", 1) >= 2:
+            assert not {881, 906, 908} & set(locations), (path, player, "short route tourist survived")
         if slot_data["capture_sanity"]:
             assert item_ids["Frog"] in precollected, (path, player, "missing starting Frog")
             assert {location_ids["Frog"], location_ids["Spark Pylon"]} <= locations.keys(), (

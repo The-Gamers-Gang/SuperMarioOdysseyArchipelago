@@ -1,0 +1,144 @@
+"""Run with python -B tests/verify_reachability.py <clean AP 0.6.8 checkout>."""
+import json
+
+from verify_generation import CollectionState, SMOWorld, roll
+from BaseClasses import MultiWorld
+from worlds.smo.KingdomOrder import PERMIT_NAMES
+from worlds.smo.Locations import TOURIST_STOPS
+
+
+def restore(slot):
+    """Follow the Universal Tracker path, with no generated items or precollected state."""
+    mw = MultiWorld(1)
+    mw.set_seed(1)
+    mw.game[1] = SMOWorld.game
+    mw.player_name = {1: "Audit1"}
+    mw.generation_is_fake = True
+    w = mw.worlds[1] = SMOWorld(mw, 1)
+    w.options = SMOWorld.options_dataclass(**{
+        key: cls.from_any(cls.default) for key, cls in SMOWorld.options_dataclass.type_hints.items()
+    })
+    mw.re_gen_passthrough = {w.game: w.interpret_slot_data(json.loads(json.dumps(slot)))}
+    w.generate_early()
+    w.create_regions()
+    w.set_rules()
+    return mw
+
+
+def inventory(mw, *names):
+    state = CollectionState(mw)
+    for name in names:
+        state.collect(mw.worlds[1].create_item(name), prevent_sweep=True)
+    return state
+
+
+def full_except(mw, *missing, target=None):
+    state = CollectionState(target or mw)
+    for location in mw.get_filled_locations():
+        if location.item.name not in missing:
+            state.collect(location.item, prevent_sweep=True)
+    return state
+
+
+def can(mw, state, uid):
+    return mw.get_location(SMOWorld.location_id_to_name[uid], 1).can_reach(state)
+
+
+def short(n, permits=True, **options):
+    return dict(goal="moon", kingdoms_before_bowser=n, kingdom_permits=permits,
+                capture_sanity=True, progression_balancing=60, **options)
+
+
+def check_opening():
+    slot = roll([short(4, shop_sanity="all")], 3).worlds[1].fill_slot_data()
+    assert slot["reachability_version"] == 2
+    for first, keys in [(7, ["Spark Pylon", "Sherm"]), (1, ["T-Rex", "Broode's Chain Chomp"])]:
+        for permits in (True, False):
+            slot.update(short_kingdom_route=[first, 10], kingdom_permits=permits)
+            mw = restore(slot)
+            start = ["Frog"] + ([PERMIT_NAMES[first]] if permits else [])
+            before = inventory(mw, *start)
+            assert all(can(mw, before, uid) for uid in (3701, 3702))
+            assert not any(can(mw, before, uid) for uid in (238, 230, 2501, 3703))
+            if not permits:
+                name = "Metro" if first == 7 else "Cascade"
+                required = slot["counts"][name.lower()]
+                start.extend([f"{name} Power Moon"] * (required - 1))
+                assert not can(mw, inventory(mw, *start, *keys), 238)
+                start.append(f"{name} Power Moon")
+            after = inventory(mw, *start, *keys)
+            assert all(can(mw, after, uid) for uid in (238, 230, 2501, 3703))
+            assert not set(TOURIST_STOPS).intersection(l.name for l in mw.get_locations())
+
+    slot.update(short_kingdom_route=[7, 10], kingdom_permits=True)
+    for bad in (True, 3, "2"):
+        try:
+            restore(dict(slot, reachability_version=bad))
+        except ValueError as error:
+            assert "reachability version" in str(error)
+        else:
+            raise AssertionError(f"Invalid reachability version accepted: {bad!r}")
+    del slot["reachability_version"]
+    old = restore(slot)
+    assert can(old, inventory(old, "Frog"), 238)
+    assert {881, 908} <= {l.address for l in old.get_locations()}
+    assert old.worlds[1].fill_slot_data()["reachability_version"] == 1
+
+
+def check_doors_and_tourists():
+    for goal in ("lake", "metro", "moon", "darker"):
+        mw = roll([dict(goal=goal, capture_sanity=True, shop_sanity="all")], 142)
+        slot = mw.worlds[1].fill_slot_data()
+        restored = restore(slot)
+        for uid, unlock in [(416, "Lakitu"), (409, "Cheep Cheep"), (971, "Puzzle Part (Lake Kingdom)")]:
+            missing = full_except(mw, unlock)
+            assert not can(mw, missing, uid) and can(mw, full_except(mw), uid)
+            assert not can(restored, full_except(mw, unlock, target=restored), uid)
+        for garment in ("Swim Goggles", "Swimwear"):
+            assert not can(mw, full_except(mw, garment, "Boxer Shorts"), 406)
+        assert can(mw, full_except(mw, "Boxer Shorts"), 406)
+        assert can(mw, full_except(mw, "Swim Goggles", "Swimwear"), 406)
+        if goal != "lake":
+            for uid in (121, 122):
+                assert can(mw, full_except(mw), uid)
+                for part in ("Builder Helmet", "Builder Outfit", "Spark Pylon"):
+                    assert not can(mw, full_except(mw, part), uid)
+        if goal in ("moon", "darker"):
+            stops = TOURIST_STOPS[:3] if goal == "moon" else TOURIST_STOPS
+            for stop in stops:
+                loc = mw.get_location(stop, 1)
+                assert loc.can_reach(full_except(mw))
+                assert not loc.can_reach(full_except(mw, "Knucklotec's Fist"))
+            assert 2581 not in {l.address for l in mw.get_locations()}
+    # Local outfit purchases remain events. After an event sweep both doors work.
+    local = roll([dict(goal="metro", capture_sanity=False, shop_sanity="off")])
+    s = CollectionState(local)
+    s.sweep_for_advancements()
+    assert all(can(local, s, uid) for uid in (406, 121, 122))
+
+
+def check_fill():
+    for seed in (1, 3, 4, 10, 20, 27, 85):
+        for configs in ([short(4)], [short(4), short(6)]):
+            mw = roll(configs, seed)
+            assert mw.can_beat_game()
+            for w in mw.worlds.values():
+                assert not {881, 906, 908}.intersection(l.address for l in w.get_locations())
+
+    for seed, n, shop in [(4, 1, "non_outfits"), (48, 2, "shuffle"), (236, 1, "outfits"), (272, 2, "all")]:
+        config = short(n, False, shop_sanity=shop, story="all")
+        mw = roll([config], seed)
+        assert mw.can_beat_game()
+        name = {4: "Zipper", 10: "Lava Bubble"}[mw.worlds[1].short_route[0]]
+        locations = mw.find_item_locations(name, 1)
+        assert len(locations) == 1 and locations[0].can_reach(CollectionState(mw))
+        started = roll([dict(config, start_inventory={name: 1})], seed)
+        assert not list(started.find_item_locations(name, 1))
+        assert started.can_beat_game()
+
+
+if __name__ == "__main__":
+    check_opening()
+    check_doors_and_tourists()
+    check_fill()
+    print("Verified intro vs return, legacy slots, goals, tourist stops and short-route fills.")

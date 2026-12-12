@@ -4,13 +4,13 @@ from BaseClasses import Region
 from . import world_list
 from .Options import SMOOptions
 from .Rules import postgame_outfits, CaptureRule, LUNCHEON_VOLCANO_ACCESS, MOON_WEDDING_ACCESS
-from .Locations import SMOLocation, LAKE_PAINTING_CHECK, loc_Cap, loc_Cascade, loc_Cascade_Revisit, \
+from .Locations import SMOLocation, LAKE_PAINTING_CHECK, TOURIST_STOPS, loc_Cap, loc_Cascade, loc_Cascade_Revisit, \
     loc_Sand, loc_Lake, loc_Wooded, loc_Cloud, loc_Lost, loc_Lost_Revisit, loc_Metro, \
     loc_Snow, loc_Seaside, loc_Luncheon, loc_Ruined, loc_Bowser, loc_Moon, \
     locations_table, post_game_locations_table, loc_Dark, loc_Darker, special_locations_table, \
     loc_Cap_Shop, loc_Cascade_Shop, loc_Sand_Shop, loc_Lake_Shop, loc_Wooded_Shop, \
     loc_Lost_Shop, loc_Metro_Shop, loc_Snow_Shop, loc_Seaside_Shop, loc_Luncheon_Shop, \
-    loc_Bowser_Shop, loc_Moon_Shop, loc_Mushroom_Shop, loc_Dark_Outfit, loc_Darker_Outfit, \
+    loc_Bowser_Shop, loc_Moon_Shop, loc_Mushroom_Shop, loc_Dark_Outfit, \
     loc_Sand_Revisit, loc_Lake_Post_Seaside, loc_Wooded_Post_Metro, loc_Metro_Post_Sand, \
     loc_Cascade_Post_Metro, loc_Cascade_Post_Snow, loc_Post_Cloud, loc_Moon_Post_Moon, \
     loc_Luncheon_Post_Wooded, loc_Mushroom_Post_Luncheon, loc_Sand_Peace, loc_Wooded_Post_Story1, \
@@ -342,7 +342,6 @@ def create_regions(self, world, player):
     regMushroomShop = Region("Mushroom Shop", player, world, "Shop")
     regPostGameShop = Region("Postgame Shop", player, world, "Shop")
     regDarkOutfit = Region("Dark Outfit", player, world, "Shop")
-    regDarkerOutfit = Region("Darker Outfit", player, world, "Shop")
 
     create_locs(regCapShop, *loc_Cap_Shop.keys())
     create_locs(regCascadeShop, *loc_Cascade_Shop.keys())
@@ -370,8 +369,6 @@ def create_regions(self, world, player):
 
     if self.options.goal > self.options.goal.option_dark:
         create_locs(regDarkOutfit, *loc_Dark_Outfit.keys())
-    if self.options.goal > self.options.goal.option_darker:
-        create_locs(regDarkerOutfit, *loc_Darker_Outfit.keys())
 
     world.regions.append(regCapShop)
     world.regions.append(regCascadeShop)
@@ -388,7 +385,6 @@ def create_regions(self, world, player):
     world.regions.append(regMushroomShop)
     world.regions.append(regPostGameShop)
     world.regions.append(regDarkOutfit)
-    world.regions.append(regDarkerOutfit)
 
     # Captures
     regCapCaptures = Region("Cap Captures", player, world, "Captures")
@@ -622,15 +618,12 @@ def create_regions(self, world, player):
     #     regSand.connect(regPostGameShop)
 
     regDark.connect(regDarkOutfit)
-    regDarker.connect(regDarkerOutfit)
 
 
     # Capture Connections
     if not self.short_route:
         regCascade.connect(regCapCaptures)
         regSand.connect(regCapRevisitCaptures)
-    elif self.options.capture_sanity.value:
-        regCap.connect(regCapCaptures)
     regCascade.connect(regCascadeCaptures)
     regSand.connect(regSandCaptures)
     regSandUnderground.connect(regSandUndergroundCaptures)
@@ -691,6 +684,9 @@ def create_regions(self, world, player):
             for location in list(region.locations):
                 physical = geographic.get(location.name.partition(" - ")[0], owner(region))
                 if (region not in surviving or physical not in active
+                        # The chain requires Sand and the Cascade revisit, which
+                        # short routes do not model. Keep old rooms intact.
+                        or (self.reachability_version >= 2 and location.name in TOURIST_STOPS)
                         or "Secret Path" in location.name
                         or ("Found with " in location.name and " Art" in location.name)
                         or not gift_dependencies.get(location.name, set()) <= active):
@@ -706,11 +702,18 @@ def create_regions(self, world, player):
 
         start = Region("Menu", player, world, "Cap Kingdom")
         world.regions.append(start)
-        start.connect(regCap, "Short Route Cap")
+        # Only the introductory Frog and wire are available before the first
+        # flight. The Cap moons, shop and Paragoomba share the return gate.
+        opening = start
+        if self.reachability_version == 1:
+            start.connect(regCap, "Short Route Cap")
+            opening = regCap
+        if self.options.capture_sanity.value:
+            opening.connect(regCapCaptures, "Cap Intro Captures")
         if self.kingdom_permits:
             first_permit = PERMIT_NAMES[self.short_route[0]]
-            regCap.connect(entries[selected[0]], "Short Route First Kingdom",
-                           lambda state: state.has(first_permit, player))
+            opening.connect(entries[selected[0]], "Short Route First Kingdom",
+                            lambda state: state.has(first_permit, player))
             globe = Region("Odyssey Globe", player, world)
             world.regions.append(globe)
             for world_id, name in zip(self.short_route, selected):
@@ -725,7 +728,7 @@ def create_regions(self, world, player):
             if self.options.capture_sanity.value:
                 globe.connect(regCapRevisitCaptures, "Short Route Cap Capture Revisit")
         else:
-            regCap.connect(entries[selected[0]], "Short Route First Kingdom")
+            opening.connect(entries[selected[0]], "Short Route First Kingdom")
             for source, destination in zip(selected, [*selected[1:], "Bowser"]):
                 def can_depart(state, kingdom=source):
                     return count_moons(self, state, kingdom, player) >= self.moon_counts[kingdom.lower()]
@@ -733,9 +736,11 @@ def create_regions(self, world, player):
                 exits[source].connect(
                     entries[destination], f"Short Route {source} to {destination}", can_depart
                 )
-                if source == selected[0] and self.options.capture_sanity.value:
-                    # The opening scenario does not have the Cap revisit capture.
-                    exits[source].connect(regCapRevisitCaptures, "Short Route Cap Capture Revisit", can_depart)
+                if source == selected[0]:
+                    if self.reachability_version >= 2:
+                        exits[source].connect(regCap, "Return to Cap", can_depart)
+                    if self.options.capture_sanity.value:
+                        exits[source].connect(regCapRevisitCaptures, "Short Route Cap Capture Revisit", can_depart)
         # Lock the real final check and make AP's fill prove that it is reachable.
         world.get_location("Beat the Game", player).place_locked_item(self.create_item("Beat the Game"))
         world.completion_condition[player] = lambda state: state.has("Beat the Game", player)
