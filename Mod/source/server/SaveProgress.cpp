@@ -16,6 +16,8 @@ struct FileProgress {
     std::array<int, 17> scenarios{};
     std::uint64_t room = 0;
     std::uint64_t pendingVictory = 0;
+    Delivery::Journal delivery;
+    unsigned revision = 0;
 };
 
 std::array<FileProgress, 5> saves;
@@ -55,8 +57,10 @@ void scenarioKey(char (&key)[18], int world) {
 void reset(const GameDataFile* file) {
     const SaveLock lock;
     if (auto* save = progressFor(file)) {
+        const auto revision = save->revision + 1;
         *save = {};
         save->owner = file;
+        save->revision = revision;
     }
 }
 
@@ -91,9 +95,17 @@ void load(const GameDataFile* file, const al::ByamlIter& data) {
     }
     data.tryGetUInt64ByKey(&loaded.room, "SMOAPRoom");
     data.tryGetUInt64ByKey(&loaded.pendingVictory, "SMOAPPendingVictory");
+    data.tryGetIntByKey(&loaded.delivery.cursor, "SMOAPItemCursor");
+    for (unsigned i = 0; i < loaded.delivery.words.size(); ++i) {
+        char key[24];
+        std::snprintf(key, sizeof(key), "SMOAPPending%u", i);
+        data.tryGetUInt64ByKey(&loaded.delivery.words[i], key);
+    }
     const SaveLock lock;
-    if (auto* save = progressFor(file))
+    if (auto* save = progressFor(file)) {
+        loaded.revision = save->revision + 1;
         *save = loaded;
+    }
 }
 
 void write(const GameDataFile* file, al::ByamlWriter& data) {
@@ -111,6 +123,13 @@ void write(const GameDataFile* file, al::ByamlWriter& data) {
             data.addInt(key, value);
         }
     }
+    data.addInt("SMOAPItemCursor", saved.delivery.cursor);
+    for (unsigned i = 0; i < saved.delivery.words.size(); ++i) {
+        if (!saved.delivery.words[i]) continue;
+        char key[24];
+        std::snprintf(key, sizeof(key), "SMOAPPending%u", i);
+        data.addUInt64(key, saved.delivery.words[i]);
+    }
     data.addUInt64("SMOAPRoom", saved.room);
     data.addUInt64("SMOAPPendingVictory", saved.pendingVictory);
 }
@@ -118,16 +137,46 @@ void write(const GameDataFile* file, al::ByamlWriter& data) {
 bool setRoom(const GameDataFile* file, std::uint64_t room) {
     const SaveLock lock;
     auto* save = progressFor(file);
-    if (!room || !save || save->room == room)
+    if (!room || !save || save->room)
         return false;
     save->room = room;
     return true;
 }
 
+unsigned revision(const GameDataFile* file) {
+    const SaveLock lock;
+    const auto* save = progressFor(file);
+    return save ? save->revision : 0;
+}
+
+std::uint64_t roomFor(const GameDataFile* file) {
+    const SaveLock lock;
+    const auto* save = progressFor(file);
+    return save ? save->room : 0;
+}
+
+Delivery::Journal journal(const GameDataFile* file) {
+    const SaveLock lock;
+    const auto* save = progressFor(file);
+    return save ? save->delivery : Delivery::Journal{};
+}
+
+bool setPending(const GameDataFile* file, int id, int type, bool pending) {
+    const SaveLock lock;
+    auto* save = progressFor(file);
+    return save && save->delivery.record(id, type, pending);
+}
+
+void setCursor(const GameDataFile* file, int index) {
+    const SaveLock lock;
+    auto* save = progressFor(file);
+    if (save && index > save->delivery.cursor) save->delivery.cursor = index;
+}
+
 bool recordVictory(const GameDataFile* file, std::uint64_t activeRoom) {
     const SaveLock lock;
     auto* save = progressFor(file);
-    if (!save || (!activeRoom && !save->room))
+    if (!save || (!activeRoom && !save->room) || (activeRoom && save->room && activeRoom != save->room))
         return false;
     save->pendingVictory = activeRoom ? activeRoom : save->room;
     return true;

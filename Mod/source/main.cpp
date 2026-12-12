@@ -1,3 +1,4 @@
+#include "server/PlayerUpdate.hpp"
 #include "main.hpp"
 #include <cmath>
 #include <cstddef>
@@ -63,19 +64,21 @@ void updatePlayerInfo(GameDataHolderAccessor holder, PlayerActorBase* playerBase
         Client::sendPlayerInfPacket(playerBase, isYukimaru);
 
         if (!isYukimaru) {
-            Client::sendHackCapInfPacket(((PlayerActorHakoniwa*)playerBase)->mHackCap);
+            auto* cap = ((PlayerActorHakoniwa*)playerBase)->mHackCap;
+            if (cap) Client::sendHackCapInfPacket(cap);
 
             Client::sendCaptureInfPacket((PlayerActorHakoniwa*)playerBase);
         }
         
-        if (Client::getCapturesFlag()) {
-            al::LiveActor* curHack = playerBase->getPlayerHackKeeper()->currentHackActor;
-            const char* hackName = playerBase->getPlayerHackKeeper()->getCurrentHackName();
+        // The Bound Bowl race actor has no Cappy capture keeper.
+        if (!isYukimaru && Client::getCapturesFlag()) {
+            PlayerHackKeeper* hackKeeper = playerBase->getPlayerHackKeeper();
+            const char* hackName = hackKeeper ? hackKeeper->getCurrentHackName() : nullptr;
             if (hackName != nullptr && !Client::hasCapture(hackName) && isRecordCapture) {
                 if (!(al::isEqualString(hackName, "ElectricWire") && SaveProgress::scenario(holder.mData->mGameDataFile, 0) < 2
                     && GameDataFunction::getCurrentWorldId(holder) == 0)) {
                     //Client::setMessage(1, hackNamehackName);
-                    if (!playerBase->getPlayerHackKeeper()->isActiveHackStartDemo()) {
+                    if (!hackKeeper->isActiveHackStartDemo()) {
                         bool tryEscape = false;
                         int nonKillCaptures[7] = {10, 13, 24, 25, 28, 29, 37};
                         for (int i = 0; i < 7; i++) {
@@ -86,9 +89,9 @@ void updatePlayerInfo(GameDataHolderAccessor holder, PlayerActorBase* playerBase
                             }
                         }
                         if (tryEscape) {
-                            playerBase->getPlayerHackKeeper()->tryEscapeHack();
+                            hackKeeper->tryEscapeHack();
                         } else {
-                            playerBase->getPlayerHackKeeper()->forceKillHack();
+                            hackKeeper->forceKillHack();
                         }
                         isRecordCapture = false;
                     }
@@ -99,7 +102,7 @@ void updatePlayerInfo(GameDataHolderAccessor holder, PlayerActorBase* playerBase
         if (!(al::isEqualString(GameDataFunction::tryGetCurrentMainStageName(holder),
                               "CapWorldHomeStage") &&
               SaveProgress::scenario(holder.mData->mGameDataFile, 0) < 2) &&
-            rs::isExistShineChipWatcher(playerBase) &&
+            !isYukimaru && rs::isExistShineChipWatcher(playerBase) &&
             rs::getShineChipCount(playerBase) > 0) {
             Client::startShineChipCount();
         }
@@ -162,27 +165,31 @@ void updatePlayerInfo(GameDataHolderAccessor holder, PlayerActorBase* playerBase
             }
         }
 
-        // Death Link handling
-        if (isInGame && !PlayerFunction::isPlayerDeadStatus(playerBase) && Client::isApDeath())
-        {
+        // Keep an incoming DeathLink pending through loads, pauses and Bound Bowl.
+        // Do not report that same death back to AP on the next frame.
+        const bool playingMario = !isYukimaru && isInGame;
+        switch (PlayerUpdate::death(playingMario,
+                    playingMario && PlayerFunction::isPlayerDeadStatus(playerBase),
+                    Client::isApDeath(), Client::isDying())) {
+        case PlayerUpdate::Death::Apply:
+            Client::setDying(true);
+            Client::setApDeath(false);
             GameDataFunction::killPlayer(holder);
             playerBase->startDemoPuppetable();
             al::setVelocityZero(playerBase);
             rs::faceToCamera(playerBase);
             ((PlayerActorHakoniwa*)playerBase)->mPlayerAnimator->endSubAnim();
             ((PlayerActorHakoniwa*)playerBase)->mPlayerAnimator->startAnimDead();
-            Client::setApDeath(false);
-        }
-
-        if (isInGame && PlayerFunction::isPlayerDeadStatus(playerBase) && !Client::isDying())
-        {
+            break;
+        case PlayerUpdate::Death::Send:
             Client::sendDeathlinkPacket();
             Client::setDying(true);
-        }
-
-        if (isInGame && !PlayerFunction::isPlayerDeadStatus(playerBase) && Client::isDying())
-        {
+            break;
+        case PlayerUpdate::Death::Reset:
             Client::setDying(false);
+            break;
+        case PlayerUpdate::Death::Wait:
+            break;
         }
 
         if (isInGame && updateCounterTimer >= 1800)
@@ -565,8 +572,6 @@ void sendShinePacket(GameDataHolderAccessor thisPtr, Shine* curShine) {
     } else {
         Client::sendCheckPacket(curHintInfo->mUniqueID, -1);
     }
-    // Add some way to sync shinechecks grabbed before connecting, probably handle on connect or something
-    Client::addShine(curHintInfo->mUniqueID);
 }
 
 void sendItemPacket(GameDataFile thisPtr, ShopItem::ItemInfo* info, bool flag) {
@@ -903,27 +908,8 @@ bool growOnPlant(GrowFlowerPot* thisPtr) {
 
 // _ZN16HakoniwaSequence15exeBootLoadDataEv = 0x50F29C - 0x50F304
 void onNewGameDemoStart(char* name, bool unkBool) {
-    for (int i = 0; i < 25; i++) {
-        Client::setShineChecks(i, 0);
-    }
-
-    for (int i = 0; i < 12; i++) {
-        Client::setOutfitChecks(i, 0);
-    }
-
-    for (int i = 0; i < 4; i++) {
-        Client::setStickerChecks(i, 0);
-    }
-
-    for (int i = 0; i < 5; i++) {
-        Client::setSouvenirChecks(i, 0);
-    }
-
-    for (int i = 0; i < 8; i++) {
-        Client::setCaptureChecks(i, 0);
-    }
-
-    Client::setCheckIndex(-1);
+    Client::resetProgress();
+    isRecordCapture = false;
 
     //al::initActorWithArchiveName(thisPtr, info, str, name);
     al::createSceneHeap(name, unkBool);
@@ -1036,9 +1022,13 @@ bool hakoniwaSequenceHook(HakoniwaSequence* sequence) {
     bool isFirstStep = al::isFirstStep(sequence);
 
     al::PlayerHolder *pHolder = al::getScenePlayerHolder(stageScene);
-    PlayerActorBase* playerBase = al::tryGetPlayerActor(pHolder, 0);
+    auto* playerBase = pHolder ? al::tryGetPlayerActor(pHolder, 0) : nullptr;
+    if (!playerBase || !stageScene->mHolder.mData || !stageScene->mHolder.mData->mGameDataFile)
+        return isFirstStep;
     
-    bool isYukimaru = !playerBase->getPlayerInfo();
+    const bool isYukimaru = !playerBase->getPlayerInfo();
+    if (!isYukimaru && !PlayerUpdate::marioReady((PlayerActorHakoniwa*)playerBase, false))
+        return isFirstStep;
 
     isInGame = !stageScene->isPause();
 

@@ -1,3 +1,5 @@
+#include <cstdio>
+#include "server/PlayerUpdate.hpp"
 #include "server/Client.hpp"
 #include "server/SaveProgress.hpp"
 #include "al/layout/SimpleLayoutAppearWaitEnd.h"
@@ -121,7 +123,7 @@ void Client::init(al::LayoutInitInfo const &initInfo, GameDataHolderAccessor hol
  * @return false if read thread was unable to start, or thread was already started.
  */
 bool Client::startThread() {
-    if(mReadThread->isDone() ) {
+    if(!gameQueueReady.load() && mReadThread->isDone()) {
         mReadThread->start();
         Logger::log("Read Thread Successfully Started.\n");
         return true;
@@ -347,12 +349,27 @@ void Client::readFunc() {
 
     mConnectStatus->end();
 
-    while(mIsConnectionActive) {
+    // The connection thread consumes only the initial handshake. SocketClient's
+    // bounded receive queue then transfers packet ownership to the game thread.
+    gameQueueReady.store(true);
+}
 
-        Packet *curPacket = mSocket->tryGetPacket();  // will block until a packet has been received, or socket disconnected
-
-        if (curPacket) {
-
+void Client::pumpGamePackets() {
+    if (!gameQueueReady.load() || !mCurStageScene || !mHolder.mData
+            || !mHolder.mData->mGameDataFile) return;
+    refreshDelivery();
+    for (int n = 0; n < 32; ++n) {
+        auto* curPacket = mSocket->tryGetPacket(sead::MessageQueue::BlockType::NonBlocking);
+        if (!curPacket) break;
+        if (wrongRoom && curPacket->mType != VICTORYSTATE && curPacket->mType != CLIENTINIT) {
+            if (curPacket->mType == CHECK && static_cast<Check*>(curPacket)->index == -4) {
+                reliableChecks = true;
+                postCheck(0, -1, -5);
+            }
+            mHeap->free(curPacket);
+            continue;
+        }
+        {
             switch (curPacket->mType)
             {
             case PacketType::PLAYERINF:
@@ -441,6 +458,9 @@ void Client::readFunc() {
                 sendToStage((ChangeStagePacket*)curPacket);
                 break;
             case PacketType::CLIENTINIT: {
+                announceStage = true;
+                reliableChecks = false;
+                resendInitPackets();
                 InitPacket* initPacket = (InitPacket*)curPacket;
                 Logger::log("Server Max Player Size: %d\n", initPacket->maxPlayers);
                 maxPuppets = initPacket->maxPlayers - 1;
@@ -466,13 +486,10 @@ void Client::readFunc() {
 
             mHeap->free(curPacket);
 
-        }else { // if false, socket has errored or disconnected, so restart the connection
-            Logger::log("Client Socket Encountered an Error, restarting connection! Errno: 0x%x\n", mSocket->socket_errno);
         }
-
     }
-
-    Logger::log("Client Read Thread ending.\n");
+    if (announceStage && !wrongRoom && mSocket->isConnected())
+        announceStage = !sendChangeStagePacket(mHolder);
 }
 
 /**
@@ -513,7 +530,7 @@ void Client::sendPlayerInfPacket(const PlayerActorBase *playerBase, bool isYukim
 
         const char *hackName = player->mHackKeeper->getCurrentHackName();
 
-        if (hackName != nullptr) {
+        if (hackName && player->mHackKeeper->currentHackActor) {
 
             sInstance->isClientCaptured = true;
 
@@ -701,9 +718,7 @@ void Client::sendTagInfPacket() {
     packet->seconds = curInfo->mHidingTime.mSeconds;
     packet->updateType = static_cast<TagUpdateType>(TagUpdateType::STATE | TagUpdateType::TIME);
 
-    sInstance->mSocket->queuePacket(packet);
-
-    sInstance->lastTagInfPacket = *packet;
+    PlayerUpdate::enqueueSnapshot(packet, sInstance->lastTagInfPacket, sInstance->mSocket);
 }
 
 /**
@@ -743,21 +758,16 @@ void Client::sendCaptureInfPacket(const PlayerActorHakoniwa* player) {
 
     sead::ScopedCurrentHeapSetter setter(sInstance->mHeap);
     
-    if (sInstance->isClientCaptured && !sInstance->isSentCaptureInf) {
-        CaptureInf *packet = new CaptureInf();
-        packet->mUserID = sInstance->mUserID;
-        strcpy(packet->hackName, tryConvertName(player->mHackKeeper->getCurrentHackName()));
-        sInstance->mSocket->queuePacket(packet);
-        sInstance->lastCaptureInfPacket = *packet;
-        sInstance->isSentCaptureInf = true;
-    } else if (!sInstance->isClientCaptured && sInstance->isSentCaptureInf) {
-        CaptureInf *packet = new CaptureInf();
-        packet->mUserID = sInstance->mUserID;
-        strcpy(packet->hackName, "");
-        sInstance->mSocket->queuePacket(packet);
-        sInstance->lastCaptureInfPacket = *packet;
-        sInstance->isSentCaptureInf = false;
-    }
+    const bool captured = sInstance->isClientCaptured;
+    if (captured == sInstance->isSentCaptureInf) return;
+    const char* name = captured ? player->mHackKeeper->getCurrentHackName() : "";
+    if (!name) return;
+    auto* packet = new CaptureInf();
+    packet->mUserID = sInstance->mUserID;
+    memset(packet->hackName, 0, sizeof(packet->hackName));
+    strncpy(packet->hackName, tryConvertName(name), sizeof(packet->hackName) - 1);
+    if (PlayerUpdate::enqueueSnapshot(packet, sInstance->lastCaptureInfPacket, sInstance->mSocket))
+        sInstance->isSentCaptureInf = captured;
 }
 
 /**
@@ -812,7 +822,6 @@ void Client::receiveDeath(Deathlink* packet)
     }
 
     sInstance->apDeath = true;
-    sInstance->dying = true;
 
 }
 
@@ -1239,19 +1248,20 @@ void Client::sendStage(GameDataHolderWriter writer, const ChangeStageInfo* stage
     }
 }
 
-void Client::sendChangeStagePacket(GameDataHolderAccessor accessor) {
-    if (!sInstance) {
-        Logger::log("Client Null!\n");
-        return;
-    }
-
-    sead::ScopedCurrentHeapSetter setter(sInstance->mHeap);
-
-    ChangeStagePacket* packet = new ChangeStagePacket();
-    int worldId = accessor.mData->mWorldList->tryFindWorldIndexByStageName(GameDataFunction::getCurrentStageName(accessor));
-    strcpy(packet->changeStage, GameDataFunction::getMainStageName(accessor, worldId));
-
-    sInstance->mSocket->queuePacket(packet);
+bool Client::sendChangeStagePacket(GameDataHolderAccessor accessor) {
+    if (!sInstance || !accessor.mData || !accessor.mData->mGameDataFile) return false;
+    const auto* stage = GameDataFunction::getCurrentStageName(accessor);
+    auto* worlds = accessor.mData->mWorldList;
+    if (!stage || !worlds) return false;
+    int world = worlds->tryFindWorldIndexByStageName(stage);
+    if (world < 0 || GameDataFunction::isHomeShipStage(accessor.mData))
+        world = accessor.mData->mGameDataFile->mCurWorldID;
+    if (world < 0 || world >= 17) return false;
+    const auto* home = GameDataFunction::getMainStageName(accessor, world);
+    if (!home || strlen(home) >= sizeof(ChangeStagePacket::changeStage)) return false;
+    auto* packet = new (sInstance->mHeap) ChangeStagePacket();
+    strcpy(packet->changeStage, home);
+    return sInstance->mSocket->queuePacket(packet);
 }
 
 bool Client::setScenario(GameDataFile* file, const char* worldName, int scenario) {
@@ -1282,6 +1292,22 @@ bool Client::sendCorrectScenario(GameDataFile* file, const ChangeStageInfo* stag
     return GameDataFunction::tryChangeNextStage(accessor, &info);
 }
 
+void Client::resetProgress() {
+    if (!sInstance) return;
+    sInstance->collectedShines.fill(0);
+    sInstance->collectedOutfits.fill(0);
+    sInstance->collectedStickers.fill(0);
+    sInstance->collectedSouvenirs.fill(0);
+    sInstance->collectedCaptures.fill(0);
+    sInstance->checkedCaptures.fill(0);
+    sInstance->curCollectedShines.fill(-1);
+    sInstance->collectedShineCount = 0;
+    sInstance->recentShine = nullptr;
+    sInstance->checkIndex = -1;
+    sInstance->dying = false;
+    sInstance->apDeath = false;
+}
+
 void Client::setCheckIndex(int index)
 {
     if (!sInstance) {
@@ -1292,19 +1318,80 @@ void Client::setCheckIndex(int index)
     sInstance->checkIndex = index;
 }
 
-void Client::sendCheckPacket(int locationId, int itemType) {
-    if (!sInstance) {
-        Logger::log("Static Instance is Null!\n");
+void Client::refreshDelivery() {
+    auto* file = mHolder.mData->mGameDataFile;
+    const auto revision = SaveProgress::revision(file);
+    const bool changed = deliveryFile && (deliveryFile != file || deliveryRevision != revision);
+    if (changed) resetProgress();
+    if (!deliveryFile || changed) {
+        deliveryRevision = revision;
+        announceStage = true;
+        deliveryFile = file;
+        checkIndex = SaveProgress::journal(file).cursor;
+    }
+    const auto room = victoryRoomState.load() & ~SaveProgress::VictoryConfirmed;
+    const auto saved = SaveProgress::roomFor(file);
+    if (room && saved && room != saved) {
+        if (!wrongRoom) {
+            resetProgress();
+            shortKingdomRoute = {};
+            earlyKingdomOrder = {};
+            kingdomPermitMask.store(0);
+            captures = false;
+            worldPayCounts.fill(-1);
+            Logger::log("SMOAP: save belongs to another room. Load the matching save.\n");
+        }
+        wrongRoom = true;
         return;
     }
+    const bool resume = wrongRoom || changed;
+    wrongRoom = false;
+    if (room && SaveProgress::setRoom(file, room)) mHolder.mData->setRequireSaveFrame();
+    if (resume && reliableChecks && room) {
+        checkIndex = SaveProgress::journal(file).cursor;
+        postCheck(0, -1, -4); // request a new snapshot, including slot data
+    }
+}
 
-    sead::ScopedCurrentHeapSetter setter(sInstance->mHeap);
+void Client::postCheck(int id, int type, int index) {
+    auto* packet = new (mHeap) Check();
+    packet->locationId = id;
+    packet->itemType = type;
+    packet->index = index;
+    auto room = victoryRoomState.load() & ~SaveProgress::VictoryConfirmed;
+    if (room) {
+        strcpy(packet->objId, "AP1");
+        std::snprintf(packet->stage, sizeof(packet->stage), "%016llx",
+                      static_cast<unsigned long long>(room));
+    }
+    // Rejected packets are freed by queuePacket. The save journal owns retries.
+    mSocket->queuePacket(packet);
+}
 
-    Check *packet = new Check();
-    packet->locationId = locationId;
-    packet->itemType = itemType;
+void Client::sendCheckPacket(int locationId, int itemType) {
+    auto* client = sInstance;
+    if (!client || client->wrongRoom || Delivery::Journal::key(locationId, itemType) < 0) return;
+    auto* holder = client->mHolder.mData;
+    if (holder && SaveProgress::setPending(holder->mGameDataFile, locationId, itemType, true))
+        holder->setRequireSaveFrame();
+    if (itemType == -1) addShine(locationId);
+    client->postCheck(locationId, itemType);
+}
 
-    sInstance->mSocket->queuePacket(packet);
+void Client::retryChecks() {
+    if (!reliableChecks || wrongRoom || !deliveryFile || !mSocket->isConnected()) return;
+    const auto pending = SaveProgress::journal(deliveryFile);
+    const int bits = pending.words.size() * 64;
+    int sent = 0;
+    for (int n = 0; n < bits && sent < 16; ++n) {
+        const int bit = retryOffset;
+        retryOffset = (retryOffset + 1) % bits;
+        int id, type;
+        if (pending.has(bit) && Delivery::Journal::decode(bit, id, type)) {
+            postCheck(id, type);
+            ++sent;
+        }
+    }
 }
 
 void Client::sendCheckPacket(int itemType, const char* objId, const char* stageName) {
@@ -1339,15 +1426,26 @@ void Client::receiveCheck(Check* packet)
     struct ShopItem::ItemInfo* infoPtr;
     GameDataHolderAccessor accessor(sInstance->mCurStageScene);
     bool updateIndex = false;
-    sead::FixedSafeString<40> indexMessage;
-    indexMessage = "";
-    indexMessage.append("Received item index ");
-    indexMessage.append(intToCstr(packet->index));
-    //setMessage(1, indexMessage.cstr());
-    indexMessage = "";
-    indexMessage.append("Current item index ");
-    indexMessage.append(intToCstr(getCheckIndex()));
-    //setMessage(2, indexMessage.cstr());
+    auto* file = accessor.mData->mGameDataFile;
+    if (packet->index == -4 || packet->index == -2) {
+        char token[24];
+        const auto room = SaveProgress::roomFor(file);
+        std::snprintf(token, sizeof(token), "%016llx", static_cast<unsigned long long>(room));
+        if (!room || memcmp(packet->objId, "AP1", 4) || memcmp(packet->stage, token, 17)) return;
+        if (packet->index == -4) {
+            sInstance->reliableChecks = true;
+            sInstance->announceStage = true;
+            sInstance->retryChecks();
+        } else if (SaveProgress::setPending(file, packet->locationId, itemType, false)) {
+            accessor.mData->setRequireSaveFrame();
+        }
+        return;
+    }
+    const int id = packet->locationId;
+    if (id < 0 || (itemType == 5 && id >= int(sizeof(captureListNames) / sizeof(*captureListNames)))
+            || ((itemType == 0 || itemType == 1) && id >= int(sizeof(costumeNames) / sizeof(*costumeNames)))
+            || (itemType == 2 && id >= int(sizeof(souvenirNames) / sizeof(*souvenirNames)))
+            || (itemType == 3 && id >= int(sizeof(stickerNames) / sizeof(*stickerNames)))) return;
 
     switch (itemType)
     { 
@@ -1360,9 +1458,9 @@ void Client::receiveCheck(Check* packet)
         }
         break;
     case -1:
-        if (collectedShineCount < curCollectedShines.size() - 1) {
-            curCollectedShines[collectedShineCount] = packet->locationId;
-            collectedShineCount++;
+        if (id > 0 && id < curCollectedShines.size() && curCollectedShines[id] < 0) {
+            curCollectedShines[id] = id;
+            ++collectedShineCount;
         }
         break;
     case 0:
@@ -1406,7 +1504,13 @@ void Client::receiveCheck(Check* packet)
 
     if (updateIndex) {
         setCheckIndex(packet->index);
+        SaveProgress::setCursor(file, packet->index);
+        accessor.mData->setRequireSaveFrame();
     }
+    // Local purchases have no AP inventory index. Clear only after buyItem.
+    if (packet->index == -1 && itemType >= 0 && itemType <= 3
+        && SaveProgress::setPending(file, id, itemType, false))
+        accessor.mData->setRequireSaveFrame();
 
 }
 
@@ -1529,7 +1633,7 @@ void Client::addShine(int uid) {
     if (!sInstance)
         return;
     auto& words = sInstance->collectedShines;
-    if (uid >= 0 && static_cast<size_t>(uid / 32) < words.size())
+    if (uid > 0 && static_cast<size_t>(uid / 32) < words.size())
         words[uid / 32] |= std::uint32_t{1} << (uid % 32);
 }
 
@@ -2976,82 +3080,56 @@ const char16_t* Client::getShopReplacementText(const char* fileName, const char*
         return u"";
     }
 
-    sead::WFixedSafeString<200> message;
-    message = message.cEmptyString;
-    bool isExplain = false;
+    if (!key || !fileName || strlen(key) >= 40) return u"";
     sead::FixedSafeString<40> convert;
-    convert = "";
-    convert.append(key);
-    if (convert.calcLength() != convert.removeSuffix("_Explain")) {
-        isExplain = true;
+    convert = key;
+    const auto length = convert.calcLength();
+    convert.removeSuffix("_Explain");
+    const bool isExplain = convert.calcLength() != length;
+    const shopReplaceText* entry = nullptr;
+    int offset = 0;
+    int index = 0;
+    if (!strcmp(fileName, "ItemCap")) {
+        index = getIndexCostumeList(convert.cstr()) - 1;
+        entry = PlayerUpdate::lookup(sInstance->shopCapTextReplacements, index);
+    } else if (!strcmp(fileName, "ItemCloth")) {
+        offset = 44;
+        index = getIndexCostumeList(convert.cstr()) - 1;
+        entry = PlayerUpdate::lookup(sInstance->shopClothTextReplacements, index);
+    } else if (!strcmp(fileName, "ItemSticker")) {
+        offset = 88;
+        index = getIndexStickerList(convert.cstr());
+        entry = PlayerUpdate::lookup(sInstance->shopStickerTextReplacements, index);
+    } else if (!strcmp(fileName, "ItemGift")) {
+        offset = 105;
+        index = getIndexSouvenirList(convert.cstr());
+        entry = PlayerUpdate::lookup(sInstance->shopGiftTextReplacements, index);
+    } else if (!strcmp(fileName, "ItemMoon")) {
+        offset = 131;
+        index = getIndexMoonItemList(convert.cstr());
+        entry = PlayerUpdate::lookup(sInstance->shopMoonTextReplacements, index);
     }
-    shopReplaceText curItem = {255,255,255,255};
-
-    if (strcmp("ItemCap", fileName) == 0)
-    {
-        curItem = sInstance->shopCapTextReplacements[getIndexCostumeList(convert.cstr()) - 1];
-    }
-    else if (strcmp("ItemCloth", fileName) == 0) 
-    {
-        curItem = sInstance->shopClothTextReplacements[getIndexCostumeList(convert.cstr()) - 1];
-    }
-    else if (strcmp("ItemSticker", fileName) == 0) 
-    {
-        curItem = sInstance->shopStickerTextReplacements[getIndexStickerList(convert.cstr())];
-    }
-    else if (strcmp("ItemGift", fileName) == 0) 
-    {
-        curItem = sInstance->shopGiftTextReplacements[getIndexSouvenirList(convert.cstr())];
-    }
-    else if (strcmp("ItemMoon", fileName) == 0) 
-    {
-        // Find out key for each kingdom as still is unknown
-        curItem = sInstance->shopMoonTextReplacements[getIndexMoonItemList(convert.cstr())];
-    } else {
-        // Not included items like Life Up Hearts
+    if (!entry || !PlayerUpdate::lookup(sInstance->apSlotNames, entry->slotIndex)
+        || !PlayerUpdate::lookup(sInstance->apGameNames, entry->gameIndex)
+        || !PlayerUpdate::lookup(sInstance->apItemNames, entry->apItemNameIndex))
         return u"";
-    }
-
-    if (curItem.gameIndex == 254)
-    {
-        //setMessage(1, "No Item Data Received.");
-    }
-
-    if (isExplain)
-    {
-        message.append(u"Comes from the world of ");
-        //if (sInstance->apGameNames[curItem.gameIndex].isEmpty()) {
-            message.append(sInstance->apGameNames[curItem.gameIndex].cstr());
-        //} else {
-            //message.append(u"Missing Game");
-       // }
-
-        message.append(u".\nSeems to belong to ");
-        //if (sInstance->apSlotNames[curItem.slotIndex].isEmpty()) {
-            message.append(sInstance->apSlotNames[curItem.slotIndex].cstr());
-        //} else {
-            //message.append(u"Missing Slot Name");
-        //}
-        message.append(u".\n");
-        if (curItem.itemClassification == 0) {
-            message.append(u"It looks like junk, but may as well ask...");
-        } else if (curItem.itemClassification == 0b0010) {
-            message.append(u"It looks useful.");
-           
-        } else if (curItem.itemClassification == 254) {
-            message.append(u"Error or Not in the Item Pool.");
-        }
-        else {
-            message.append(u"It looks really important!");
-        }
-    } else {
-        //if (sInstance->apSlotNames[curItem.slotIndex].isEmpty()) {
-            message.append(sInstance->apItemNames[curItem.apItemNameIndex].cstr());
-        //} else {
-            //message.append(u"Missing Item Name");
-        //}
-    }
-
+    const auto& curItem = *entry;
+    if (!isExplain) return sInstance->apItemNames[curItem.apItemNameIndex].cstr();
+    if (sInstance->apSlotNames[curItem.slotIndex].isEmpty()
+        || sInstance->apGameNames[curItem.gameIndex].isEmpty()) return u"";
+    auto& message = sInstance->shopExplanations[offset + index];
+    message = message.cEmptyString;
+    message.append(u"Comes from the world of ");
+    message.append(sInstance->apGameNames[curItem.gameIndex].cstr());
+    message.append(u".\nSeems to belong to ");
+    message.append(sInstance->apSlotNames[curItem.slotIndex].cstr());
+    message.append(u".\n");
+    if (curItem.itemClassification == 0)
+        message.append(u"It looks like junk, but may as well ask...");
+    else if (curItem.itemClassification == 2)
+        message.append(u"It looks useful.");
+    else
+        message.append(u"It looks really important!");
     return message.cstr();
 }
 
@@ -3185,6 +3263,7 @@ void Client::updateShines() {
 
     GameDataHolderAccessor accessor(sInstance->mCurStageScene);
     
+    bool applied = false;
     for (size_t i = 0; i < sInstance->getCollectedShinesCount(); i++)
     {
         int shineID = sInstance->getShineID(i);
@@ -3212,12 +3291,14 @@ void Client::updateShines() {
                 }
 
                 accessor.mData->mGameDataFile->setGotShine(shineInfo);
+                applied = true;
             }
+            sInstance->curCollectedShines[i] = -1;
+            --sInstance->collectedShineCount;
         }
     }
     
-    sInstance->resetCollectedShines();
-    startShineCount();
+    if (applied) startShineCount();
 }
 
 /**
@@ -3259,6 +3340,7 @@ void Client::updatePermitState(const PermitState* packet) {
 
 void Client::recordMoonVictory() {
     auto* client = sInstance;
+    if (client && client->wrongRoom) return;
     const auto state = client ? client->victoryRoomState.load() : 0;
     const auto room = state & ~SaveProgress::VictoryConfirmed;
     auto* holder = client ? client->mHolder.mData : nullptr;
@@ -3289,7 +3371,8 @@ void Client::updateVictoryState(const VictoryState* packet) {
         return;
     const auto state = packet->state;
     victoryRoomState.store(state);
-    sendPendingVictory(state);
+    refreshDelivery();
+    if (!wrongRoom) sendPendingVictory(state);
 }
 
 void Client::updateSlotData(SlotData* packet) {
@@ -3357,11 +3440,13 @@ void Client::updateWorlds(UnlockWorld* packet)
  */
 void Client::update() {
     if (sInstance) {
+        sInstance->pumpGamePackets();
         if (++sInstance->victoryRetryFrames >= 60) {
+            sInstance->retryChecks();
             sInstance->victoryRetryFrames = 0;
             auto* holder = sInstance->mHolder.mData;
             const auto state = sInstance->victoryRoomState.load();
-            if (holder && state) {
+            if (holder && state && !sInstance->wrongRoom) {
                 const auto room = state & ~SaveProgress::VictoryConfirmed;
                 const bool bound = SaveProgress::setRoom(holder->mGameDataFile, room);
                 const bool cleared = (state & SaveProgress::VictoryConfirmed)
