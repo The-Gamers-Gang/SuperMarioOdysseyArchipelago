@@ -101,7 +101,7 @@ class Client {
         static void sendGameInfPacket(const PlayerActorHakoniwa *player, GameDataHolderAccessor holder);
         static void sendGameInfPacket(GameDataHolderAccessor holder);
         static void sendCostumeInfPacket(const char *body, const char *cap);
-        static void sendChangeStagePacket(GameDataHolderAccessor accessor);
+        static bool sendChangeStagePacket(GameDataHolderAccessor accessor);
         static void sendItemCollectPacket(char* itemName, int itemType);
         static void sendCheckPacket(int locationId, int itemType);
         static void sendCheckPacket(int itemType, const char* objId, const char* stageName);
@@ -297,11 +297,23 @@ class Client {
         sead::FixedSafeString<0x20> mUsername;
 
         bool mIsConnectionActive = false;
+        std::atomic<bool> gameQueueReady{false};
+        bool announceStage = false;
+        bool reliableChecks = false;
+        bool wrongRoom = false;
+        const GameDataFile* deliveryFile = nullptr;
+        int retryOffset = 0;
+        unsigned deliveryRevision = 0;
+        void pumpGamePackets();
+        void refreshDelivery();
+        void postCheck(int id, int type, int index = -1);
+        void retryChecks();
 
         // --- Server Syncing Members --- 
         
         // array of shine IDs for checking if multiple shines have been collected in quick succession, all moons within the players stage that match the ID will be deleted
-        sead::SafeArray<int, 128> curCollectedShines;
+        // One pending grant per native ID, including a full replay during Cap.
+        sead::SafeArray<int, 1168> curCollectedShines;
         int collectedShineCount = 0;
 
         int lastCollectedShine = -1;

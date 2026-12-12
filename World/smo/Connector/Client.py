@@ -10,7 +10,7 @@ from MultiServer import Endpoint
 from CommonClient import get_base_parser, gui_enabled, logger, CommonContext, ClientCommandProcessor
 from typing import List, Any
 from .Packets import PacketType, Packet, ItemType
-from .Transport import read_game_packet, take_sendable_packets
+from .Transport import read_game_packet, write_game_packets
 from ..KingdomOrder import (LAKE_PAINTING_SLOT_KEY, SLOT_KEY, SHORT_KEY, SHORT_KINGDOMS, PERMIT_KEY,
                            PERMIT_WORLDS, permit_bowser_quota)
 from ..Items import moon_types
@@ -112,9 +112,12 @@ class SMOContext(CommonContext):
         self.game_connected : bool = False
         self.game_supports_permits = False
         self.game_supports_victory = False
+        self.game_supports_delivery = False
+        self.pending_by_room = {}
+        self.before_login = []
+        self.next_retry = 0.0
         self.victory_room = 0
         self.last_permit_mask = None
-        self.awaiting_info : bool = False
         self.full_inventory: List[Any] = []
         self.server_msgs: List[Any] = []
         self.server_comm_task = None
@@ -167,12 +170,90 @@ class SMOContext(CommonContext):
             text = self.jsontotextparser(args["data"])
             logger.info(text)
 
-    def update_items(self):
-        # just to be safe - we might still have an inventory from a different room
-        if not self.is_connected():
-            return
+    def bind_room(self, room):
+        if self.victory_room and self.victory_room != room:
+            # Old native clients cannot authenticate a changed slot in-process.
+            self.before_login.clear()
+            self.server_msgs.clear()
+            self.proxy_msgs[:] = [p for p in self.proxy_msgs if p.header.packet_type == PacketType.Init]
+            self.player_data = SMOPlayer()
+            self.multi_moon_anim = False
+            self.full_inventory.clear()
+            self.last_permit_mask = None
+            if self.game_connected and not self.game_supports_delivery:
+                logger.warning("Reconnect the game to change Odyssey slots.")
+                self.game_connected = False
+        self.victory_room = room
+        self.next_retry = 0.0
 
-        self.server_msgs.append({"cmd": "ReceivedItems", "index": 0, "items": self.full_inventory})
+    def delivery_control(self, native, kind, index):
+        if self.game_supports_delivery:
+            self.proxy_msgs.append(Packet(guid=self.proxy_guid, packet_type=PacketType.Check,
+                                          packet_data=[native, kind, index, "AP1", f"{self.victory_room:016x}", 0]))
+
+    def refresh_game(self):
+        if not self.logged_in or not self.game_connected:
+            return
+        if self.slot_data.get(PERMIT_KEY) and not self.game_supports_permits:
+            logger.error("This room requires a Kingdom Permits compatible Odyssey mod.")
+            self.game_connected = False
+            return
+        self.proxy_msgs[:] = [p for p in self.proxy_msgs if p.header.packet_type == PacketType.Init]
+        self.forward_victory_state()
+        # The room binding must reach the native reader before any grants.
+        self.delivery_control(0, ItemType.Moon, -4)
+        self.forward_slot_data()
+        if self.player_data.current_home_stage in world_prefixes:
+            self.forward_shine_data()
+        self.server_msgs.append({"cmd": "Sync"})
+
+    def queue_location(self, location, native, kind):
+        if self.room_has_lake_painting() and location in LAKE_PAINTING_MOONS:
+            location = LAKE_PAINTING_ID
+        if location not in self.server_locations or location in self.checked_locations:
+            # Retire omitted encounters without publishing invalid AP locations.
+            self.delivery_control(native, kind, -2)
+            return
+        pending = self.pending_by_room.setdefault(self.victory_room, {})
+        if location not in pending:
+            pending[location] = set()
+            self.next_retry = 0.0
+            if location in multi_moon_locations:
+                self.multi_moon_anim = True
+        pending[location].add((native, kind))
+
+    def confirm_locations(self):
+        pending = self.pending_by_room.get(self.victory_room, {})
+        for location in pending.keys() & self.checked_locations:
+            for native, kind in pending.pop(location):
+                self.delivery_control(native, kind, -2)
+            if self.player_data.check_goal(location):
+                self.server_msgs.append({"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL,
+                                         "smo_victory_room": self.victory_room})
+
+    def game_check(self, check):
+        if not self.logged_in or not self.victory_room:
+            # The reliable native build journals these itself until binding.
+            if not self.game_supports_delivery:
+                self.before_login.append(check)
+            return
+        if self.game_supports_delivery:
+            if (check.obj_id.rstrip("\x00") != "AP1"
+                    or check.stage.rstrip("\x00") != f"{self.victory_room:016x}"):
+                return
+            if check.index == -5:
+                logger.error("Odyssey save belongs to another AP slot. Load the matching save to resume.")
+                return
+            if check.index == -4:
+                self.refresh_game()
+                return
+        native, kind = check.location_id, check.item_type
+        if kind == ItemType.Moon:
+            self.queue_location(native, native, kind)
+        elif kind == ItemType.Capture:
+            self.queue_location(native + 3701, native, kind)
+        elif kind in (ItemType.Cap, ItemType.Clothes, ItemType.Sticker, ItemType.Souvenir):
+            self.handle_shop_purchase(kind, native)
 
     def room_has_lake_painting(self) -> bool:
         return (self.slot_data.get(LAKE_PAINTING_SLOT_KEY) is True
@@ -193,15 +274,12 @@ class SMOContext(CommonContext):
                 if location_id in PAINTING_MOON_IDS:
                     if lake_painting and location_id in LAKE_PAINTING_MOONS:
                         location_id = LAKE_PAINTING_ID
-                    if location_id not in self.server_locations:
-                        continue
-                locations.append(location_id)
+                if location_id in self.server_locations:
+                    locations.append(location_id)
             if locations:
                 yield {**message, "locations": locations}
 
     def forward_victory_state(self):
-        self.proxy_msgs = [packet for packet in self.proxy_msgs
-                           if packet.header.packet_type != PacketType.VictoryState]
         if not self.game_supports_victory or not self.victory_room or not self.logged_in:
             return
         confirmed = (MOON_VICTORY_LOCATION in self.checked_locations
@@ -233,12 +311,12 @@ class SMOContext(CommonContext):
             offset = {ItemType.Clothes: 2538, ItemType.Souvenir: 2599, ItemType.Sticker: 2582}[item_type]
         location_id = shop_index + offset
 
-        if location_id in self.slot_data.get("local_shop_items", ()):
+        if location_id in self.slot_data.get("local_shop_items", ()) or location_id not in self.server_locations:
             # Grant the original purchase without consuming a server inventory index.
             self.proxy_msgs.append(Packet(guid=self.proxy_guid, packet_type=PacketType.Check,
                                           packet_data=[shop_index, item_type, -1, "", "", 0]))
         else:
-            self.server_msgs.append({"cmd": "LocationChecks", "locations": [location_id]})
+            self.queue_location(location_id, shop_index, item_type)
 
     def forward_slot_data(self):
         """
@@ -337,13 +415,12 @@ class SMOContext(CommonContext):
         self.proxy_msgs.append(Packet(guid=self.proxy_guid, packet_type=PacketType.ShopReplace, packet_data=[3, items]))
 
         items = []
-        for i in range(0, 2499):
-            if str(i) in self.slot_data["shop_replace_data"]["moons"]:
-                items.append(self.slot_data["shop_replace_data"]["moons"][str(i)])
+        # Native moonItemNames is a fixed array. Keep holes on short routes.
+        for uid in (101, 138, 211, 230, 294, 360, 398, 430, 460, 565, 868, 933, 1157):
+            items.append(self.slot_data["shop_replace_data"]["moons"].get(str(uid), [255] * 4))
         self.proxy_msgs.append(Packet(guid=self.proxy_guid, packet_type=PacketType.ShopReplace, packet_data=[4, items]))
 
         # Colors
-        print(self.slot_data["shine_colors"])
         data = [[]]
         for shine_uid in range(0, 1168):
             if len(data[-1]) == 51:
@@ -352,14 +429,13 @@ class SMOContext(CommonContext):
                 break
             if str(shine_uid) in self.slot_data["shine_colors"]:
                 data[-1].append([shine_uid, self.slot_data["shine_colors"][str(shine_uid)]])
-        print(data)
         for i in data:
             self.proxy_msgs.append(Packet(guid=self.proxy_guid, packet_type=PacketType.ShineColor,
                                           packet_data=[i]))
             #print(self.proxy_msgs[-1].packet.info)
 
         # Checked locations
-        checked_shines = {location_id for location_id in self.checked_locations if location_id < 1167}
+        checked_shines = {location_id for location_id in self.checked_locations if 0 < location_id <= 1167}
         if self.room_has_lake_painting() and LAKE_PAINTING_ID in self.checked_locations:
             checked_shines.update(LAKE_PAINTING_MOONS)
         data = [[]]
@@ -431,7 +507,8 @@ class SMOContext(CommonContext):
     def on_package(self, cmd: str, args: dict):
         match cmd:
             case "Connected":
-                json = args
+                json = dict(args)
+                self.bind_room(victory_room_id(self.seed_name, args["team"], args["slot"]))
                 me: NetworkPlayer
                 if "slot_info" in json.keys():
                     json["slot_info"] = {}
@@ -444,23 +521,20 @@ class SMOContext(CommonContext):
 
                     # Only put our player info in there as we actually need it
                     json["players"] = [me]
-                    if self.slot_data.get(PERMIT_KEY) or json["slot_data"].get(PERMIT_KEY):
-                        self.proxy_msgs = [packet for packet in self.proxy_msgs
-                                           if packet.header.packet_type not in
-                                           (PacketType.SlotData, PacketType.PermitState)]
                     self.slot_data = json["slot_data"]
                     #self.checked_locations = json["checked_locations"]
                 self.player = me
                 self.player_data.add_message(f"Connected to Archipelago as {me.name} playing Super Mario Odyssey")
-                # Send slot data to SMO
-                self.forward_slot_data()
                 if self.slot_data.get(PERMIT_KEY):
                     logger.info("Kingdom Permits is on. Use /permits to see open kingdoms and moon progress.")
                 self.player_data.goal = self.slot_data["goal"]
                 self.death_link_enabled = self.slot_data["death_link"]
                 self.logged_in = True
-                self.victory_room = victory_room_id(self.seed_name, json["team"], json["slot"])
-                self.forward_victory_state()
+                self.refresh_game()
+                self.confirm_locations()
+                for check in self.before_login:
+                    self.game_check(check)
+                self.before_login.clear()
 
                 # A previous connection may have recorded the goal check before
                 # the server processed the separate status update.
@@ -473,18 +547,9 @@ class SMOContext(CommonContext):
                 # if DEBUG:
                 #     print(json)
                 self.connected_msg = encode([json])
-                if self.awaiting_info:
-                    self.server_msgs.append(self.room_info)
-                    self.update_items()
-                    self.awaiting_info = False
-
             case "RoomUpdate":
-                # Same story as above
                 json = args
-                if "players" in json.keys():
-                    json["players"] = []
-
-                self.server_msgs.append(json)
+                self.confirm_locations()
                 if MOON_VICTORY_LOCATION in json.get("checked_locations", ()):
                     self.forward_victory_state()
 
@@ -501,6 +566,10 @@ class SMOContext(CommonContext):
                 start = args["index"]
                 items = args["items"]
                 if start == 0:
+                    # A complete AP replay supersedes queued grants only. Keep
+                    # local purchases and delivery acknowledgements in order.
+                    self.proxy_msgs[:] = [msg for msg in self.proxy_msgs
+                                          if msg.header.packet_type != PacketType.Check or msg.packet.index < 0]
                     self.full_inventory.clear()
                     # not sure if this is needed?
                     self.player_data.reset_moons()
@@ -604,8 +673,7 @@ class SMOContext(CommonContext):
                 #                             "operations" : [{ "operation" : "replace", "value" : self.player_data.world_scenarios}]})
 
             case _:
-                if cmd != "PrintJSON":
-                    self.server_msgs.append(args)
+                pass
 
     def run_gui(self):
         from kvui import GameManager
@@ -656,7 +724,11 @@ async def proxy_chat(ctx : SMOContext):
 async def handle_proxy(reader : asyncio.StreamReader, writer : asyncio.StreamWriter, ctx : SMOContext) -> None:
     endpoint = Endpoint(writer.transport.get_extra_info("socket"))
     ctx.endpoint = endpoint
+    ctx.game_connected = False
+    ctx.player_data.current_home_stage = ""
     ctx.awaiting_connection = True
+    sender = asyncio.create_task(write_game_packets(ctx, endpoint, writer))
+    sender.add_done_callback(lambda _: writer.close())
     try:
         while ctx.endpoint is endpoint:
             packet = await read_game_packet(reader)
@@ -675,6 +747,7 @@ async def handle_proxy(reader : asyncio.StreamReader, writer : asyncio.StreamWri
             if packet.header.packet_type == PacketType.Connect:
                 ctx.game_supports_permits = packet.packet.supports_permits
                 ctx.game_supports_victory = packet.packet.supports_victory
+                ctx.game_supports_delivery = packet.packet.supports_delivery
             if ctx.slot_data.get(PERMIT_KEY) and not ctx.game_supports_permits:
                 logger.error("This room uses Kingdom Permits. Install the matching Odyssey game mod.")
                 break
@@ -684,58 +757,27 @@ async def handle_proxy(reader : asyncio.StreamReader, writer : asyncio.StreamWri
                         ctx.proxy_guid = packet.header.guid
                     init_packet = Packet(guid=ctx.proxy_guid, packet_type=PacketType.Init)
                     # Insert init packet at 0 in queue so other packets added before aren't dropped.
-                    ctx.proxy_msgs.insert(0, init_packet)
+                    ctx.proxy_msgs[:] = [init_packet]
                     # Only log initial connection
                     logger.info("SMO Connected")
                     if ctx.awaiting_connection:
                         ctx.awaiting_connection = False
                         ctx.game_connected = True
-                    needs_slot_data : bool = True
-                    for queued_packet in ctx.proxy_msgs:
-                        if queued_packet.header.packet_type == PacketType.SlotData:
-                            needs_slot_data = False
-                            break
-                    if len(ctx.slot_data) > 0 and needs_slot_data:
-                        ctx.forward_slot_data()
-                        if ctx.player_data.current_home_stage in world_prefixes:
-                            ctx.forward_shine_data()
-                    ctx.forward_victory_state()
-                    ctx.server_msgs.append({"cmd": "Sync"})
+                    ctx.refresh_game()
 
                 case PacketType.Disconnect:
                     ctx.game_connected = False
                     break
 
                 case PacketType.ChangeStage:
-                    stage : str = packet.packet.stage
-                    if stage[0:stage.index("World")] != ctx.player_data.current_home_stage:
-                        ctx.player_data.current_home_stage = stage[0:stage.index("World")]
-                        print(f"Player Changed Home Stage to {ctx.player_data.current_home_stage}")
-
-                        if ctx.is_connected() and ctx.player_data.current_home_stage in world_prefixes:
+                    prefix, marker, _ = packet.packet.stage.partition("World")
+                    if marker and prefix in world_prefixes and prefix != ctx.player_data.current_home_stage:
+                        ctx.player_data.current_home_stage = prefix
+                        if ctx.logged_in and ctx.slot_data:
                             ctx.forward_shine_data()
 
                 case PacketType.Check:
-                    print(packet.packet.location_id, packet.packet.item_type)
-                    location_id = packet.packet.location_id
-                    item_type : int = packet.packet.item_type.value
-                    match item_type:
-                        case -1:
-                            shine_id: int = packet.packet.location_id
-                            print(f"Got {shine_id}")
-                            if shine_id in multi_moon_locations:
-                                ctx.multi_moon_anim = True
-                            ctx.server_msgs.append({"cmd": "LocationChecks", "locations" : [shine_id]})
-                            if ctx.player_data.check_goal(shine_id):
-                                ctx.server_msgs.append({"cmd" : "StatusUpdate", "status" : ClientStatus.CLIENT_GOAL})
-                                print("Goal achieved")
-                        case 0 | 1 | 2 | 3:
-                            ctx.handle_shop_purchase(packet.packet.item_type, location_id)
-                        case 5:
-                            print(f"Got Capture {location_id}")
-                            location_id = packet.packet.location_id + 3701
-                            ctx.server_msgs.append({"cmd": "LocationChecks", "locations": [location_id]})
-                        # Add Regional Coin
+                    ctx.game_check(packet.packet)
 
                 case PacketType.VictoryState:
                     ctx.accept_victory(packet.packet.state)
@@ -743,17 +785,6 @@ async def handle_proxy(reader : asyncio.StreamReader, writer : asyncio.StreamWri
                 case PacketType.DeathLink:
                     if ctx.death_link_enabled:
                         await ctx.send_death()
-
-            if ctx.game_connected:
-                batch = take_sendable_packets(ctx.proxy_msgs, bool(ctx.player_data.current_home_stage))
-                while ctx.endpoint is endpoint:
-                    response = next(batch, None)
-                    if response is None:
-                        break
-                    writer.write(response.serialize())
-                    await writer.drain()
-                    if response.header.packet_type == PacketType.Connect:
-                        await asyncio.sleep(5.0)
 
             if not ctx.game_connected and not ctx.awaiting_connection:
                 break
@@ -769,6 +800,13 @@ async def handle_proxy(reader : asyncio.StreamReader, writer : asyncio.StreamWri
             ctx.player_data.item_index = 0
             ctx.player_data.current_home_stage = ""
             ctx.awaiting_connection = True
+        sender.cancel()
+        try:
+            await sender
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            logger.exception("Odyssey writer stopped")
         writer.close()
         try:
             await writer.wait_closed()
@@ -780,13 +818,33 @@ async def comm_loop(ctx : SMOContext):
     while not ctx.exit_event.is_set():
         if not ctx.is_connected():
             ctx.logged_in = False
-        if len(ctx.server_msgs) > 0 and ctx.logged_in:
-            queued_count = len(ctx.server_msgs)
-            messages = list(ctx.messages_for_room())
-            if messages:
-                await ctx.send_msgs(messages)
-            del ctx.server_msgs[:queued_count]
+        if ctx.logged_in:
+            try:
+                await send_pending(ctx, asyncio.get_running_loop().time())
+            except Exception:
+                logger.exception("Odyssey send failed, retaining pending checks")
+                await asyncio.sleep(1)
         await asyncio.sleep(0.1)
+
+
+async def send_pending(ctx, now):
+    room = ctx.victory_room
+    ctx.confirm_locations()
+    batch = ctx.server_msgs[:]
+    messages = list(ctx.messages_for_room())
+    pending = ctx.pending_by_room.get(room, {})
+    if pending and now >= ctx.next_retry:
+        active = sorted(pending.keys() & ctx.server_locations)
+        if active:
+            messages.append({"cmd": "LocationChecks", "locations": active})
+        ctx.next_retry = now + 2
+    if messages:
+        await ctx.send_msgs(messages)
+    if room == ctx.victory_room and ctx.logged_in:
+        # Reconnection may have appended messages while the socket yielded.
+        for sent in batch:
+            if ctx.server_msgs and ctx.server_msgs[0] is sent:
+                ctx.server_msgs.pop(0)
 
 
 def launch(*launch_args: str):

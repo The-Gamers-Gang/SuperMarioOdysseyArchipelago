@@ -572,8 +572,6 @@ void sendShinePacket(GameDataHolderAccessor thisPtr, Shine* curShine) {
     } else {
         Client::sendCheckPacket(curHintInfo->mUniqueID, -1);
     }
-    // Add some way to sync shinechecks grabbed before connecting, probably handle on connect or something
-    Client::addShine(curHintInfo->mUniqueID);
 }
 
 void sendItemPacket(GameDataFile thisPtr, ShopItem::ItemInfo* info, bool flag) {
