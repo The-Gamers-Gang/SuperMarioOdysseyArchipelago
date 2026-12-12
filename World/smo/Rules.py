@@ -1,5 +1,6 @@
 from worlds.generic.Rules import add_rule, set_rule as apply_rule
 from .Options import SMOOptions
+from .Locations import TOURIST_STOPS
 from .Logic import total_moons, count_moons
 
 
@@ -163,17 +164,28 @@ def set_rules(self, options : SMOOptions) -> None:
 
     # if options.goal > 15 or (options.shops != 0 and options.shops != 3):
     set_location_rule("Sand Kingdom - Dancing with New Friends", lambda state: (state.has("Sombrero", self.player) and state.has("Poncho", self.player)) or state.has("Skeleton Suit", self.player))
+    if options.goal > options.goal.option_lake or (
+            self.reachability_version >= 2 and options.goal == options.goal.option_lake):
+        set_location_rule("Lake Kingdom - I Feel Underdressed", lambda state:
+                          state.has_all(("Swim Goggles", "Swimwear"), self.player)
+                          or state.has("Boxer Shorts", self.player))
     if self.options.goal > self.options.goal.option_lake:
-        set_location_rule("Lake Kingdom - I Feel Underdressed", lambda state: (state.has(
-            "Swim Goggles", self.player) and state.has("Swimwear", self.player)) or state.has("Boxer Shorts",
-                                                                                                      self.player))
         set_location_rule("Wooded Kingdom - Exploring for Treasure",
                  lambda state: state.has("Explorer Hat", self.player) and state.has("Explorer Outfit", self.player))
 
 
+    # Both wire-room moons sit behind the same outfit door. Capture
+    # requirements are composed with these rules below.
+    def builder_door(state):
+        return state.has_all(("Builder Helmet", "Builder Outfit"), self.player)
+
+    if options.goal > options.goal.option_metro or (
+            self.reachability_version >= 2 and options.goal == options.goal.option_metro):
+        set_location_rule("Metro Kingdom - Rewiring the Neighborhood", builder_door)
+        if self.reachability_version >= 2:
+            set_location_rule("Metro Kingdom - Off the Beaten Wire", builder_door)
+
     if self.options.goal > self.options.goal.option_metro:
-        set_location_rule("Metro Kingdom - Rewiring the Neighborhood",
-                 lambda state: state.has("Builder Helmet", self.player) and state.has("Builder Outfit", self.player))
         set_location_rule("Seaside Kingdom - A Relaxing Dance",
                  lambda state: state.has("Resort Hat", self.player) and state.has("Resort Outfit", self.player))
         set_location_rule("Snow Kingdom - Moon Shards in the Cold Room",
@@ -195,18 +207,27 @@ def set_rules(self, options : SMOOptions) -> None:
         set_location_rule("Bowser Kingdom - Taking Notes: In the Folding Screen",
                  lambda state: state.has("Samurai Helmet", self.player) and state.has("Samurai Armor", self.player))
 
+    if self.reachability_version >= 2 and not self.short_route and options.goal > options.goal.option_metro:
+        # Use reachability of the previous conversation, never ownership of
+        # its shuffled reward. Only postgame goals contain the final three.
+        stops = TOURIST_STOPS if options.goal > options.goal.option_moon else TOURIST_STOPS[:3]
+        set_location_rule(stops[0], lambda state: state.can_reach_region("Sand Peace", self.player))
+        for previous, current in zip(stops, stops[1:]):
+            set_location_rule(current, lambda state, prior=previous:
+                              state.can_reach_location(prior, self.player))
+
     for outfit, threshold in postgame_outfits(self):
         set_location_rule(outfit, lambda state, required=threshold:
                           total_moons(self, state, self.player) >= required)
 
     if options.capture_sanity.value:
         locations = active if active is not None else {loc.name: loc for loc in self.get_locations()}
-        for name, captures in capture_location_requirements(options):
+        for name, captures in capture_location_requirements(options, self.reachability_version):
             if name in locations:
                 add_rule(locations[name], CaptureRule(self.player, *captures))
 
 
-def capture_location_requirements(options: SMOOptions):
+def capture_location_requirements(options: SMOOptions, reachability_version: int = 2):
     if not options.capture_sanity.value:
         return
 
@@ -363,6 +384,8 @@ def capture_location_requirements(options: SMOOptions):
         yield "Wooded Kingdom - Nut Hidden in the Fog", ("Mini Rocket",)
         yield "Steam Gardener Watering Can", ("Boulder",)
 
+    if options.goal > options.goal.option_lake or (
+            reachability_version >= 2 and options.goal == options.goal.option_lake):
         # Lake
         yield "Lake Kingdom - End of the Hidden Passage", ("Zipper",)
         yield "Lake Kingdom - Lake Fishing", ("Lakitu",)

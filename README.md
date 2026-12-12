@@ -65,6 +65,22 @@ capture from a skipped kingdom, the unlock can still appear as a shuffled
 item. For example, a route with Metro and without Wooded can still award
 Sherm. The Cap opening wire keeps its existing Spark Pylon exception.
 
+On new short routes, Frog and Spark Pylon checks are available in the intro.
+Cap moons, shops and Paragoomba open when the first kingdom allows the trip
+back. A linear route needs its first departure quota. A permit route needs
+access to the globe. If a linear capture-shuffle route starts in Lake or
+Luncheon, AP requests an early placement for Zipper or Lava Bubble respectively.
+The reward can be in another player's world.
+
+Short routes omit the Desert Wanderer checks because the Cascade revisit
+is outside their modeled route. Regular routes follow the conversations from
+Sand through Metro, Cascade and Luncheon, then the postgame stops when enabled.
+The Invisibility Hat ID stays reserved because its unlock follows the last goal.
+
+New slots store `reachability_version: 2`. Tracker rebuilds of unversioned
+slots keep the prior checks and rules. Changing APWorlds cannot relocate
+rewards in an existing seed. No new YAML setting is required.
+
 The APWorld filters actual locations before item creation and fill. It
 conservatively omits painting/secret-path and hint-art journeys and certain
 late revisits/outfits where the short route has not established the needed

@@ -182,6 +182,8 @@ class SMOWorld(World):
     kingdom_permits = False
     lake_painting = False
     legacy_shop_locations = False
+    # Unversioned slots predate the split between the Cap intro and its revisit.
+    reachability_version = 2
 
     # Change regionals to be dependent on the option
     def fill_slot_data(self) -> Mapping[str, Any]:
@@ -192,7 +194,7 @@ class SMOWorld(World):
                 "shine_items" : self.shine_items, "shine_replace_data" : self.shine_replace_data, "shine_colors" : self.shine_colors,
                 "shop_games" : self.shop_games, "shop_players" : self.shop_players, "shop_ap_items" : self.shop_ap_items,
                 "shop_replace_data" : self.shop_replace_data, "coin_values" : self.coin_values,
-                "regionals" : False, "moon_reward_version": 2,
+                "regionals" : False, "moon_reward_version": 2, "reachability_version": self.reachability_version,
                 **({SLOT_KEY: list(self.early_kingdom_order)} if self.early_kingdom_order else {}),
                 **({SHORT_KEY: list(self.short_route)} if self.short_route else {}),
                 **({PERMIT_KEY: True} if self.kingdom_permits else {}),
@@ -209,6 +211,7 @@ class SMOWorld(World):
                     passthrough = self.multiworld.re_gen_passthrough["Super Mario Odyssey"]
                     # Use the moon counts from the original generation
                     self.moon_counts = dict(passthrough["MoonCounts"])
+                    self.reachability_version = passthrough.get("reachability_version", 1)
                     self.early_kingdom_order = validate_order(passthrough.get("EarlyKingdomOrder", ()))
                     self.short_route = validate_short_route(passthrough.get("ShortKingdomRoute", ()))
                     self.kingdom_permits = passthrough.get(PERMIT_KEY) is True
@@ -270,13 +273,14 @@ class SMOWorld(World):
             # Frog is needed in Cap before Mario can take the first wire.
             if not inventory.get("Frog"):
                 inventory["Frog"] = 1
-        # self.multiworld.early_items[self.player]["Cascade Multi-Moon"] = 1
-        # self.multiworld.early_items[self.player]["Cascade Story Moon"] = 1
-        # self.multiworld.early_items[self.player]["Cascade Power Moon"] = self.moon_counts["cascade"]-4
-        # if self.options.capture_sanity.value == self.options.capture_sanity.option_true:
-        #     self.multiworld.early_items[self.player]["Broode's Chain Chomp"] = 1
-        #     self.multiworld.early_items[self.player]["Chain Chomp"] = 1
-        #     self.multiworld.early_items[self.player]["T-Rex"] = 1
+            # Linear starts can exhaust all initial checks on quota moons
+            # before unlocking the rest of Lake or Luncheon. Ask AP to place
+            # one copy early, allowing another player's world to host it.
+            if self.short_route and not self.kingdom_permits:
+                first = SHORT_KINGDOMS[self.short_route[0]]
+                unlock = {"Lake": "Zipper", "Luncheon": "Lava Bubble"}.get(first)
+                if unlock and not inventory.get(unlock):
+                    self.multiworld.early_items[self.player][unlock] = 1
 
     def generate_basic(self) -> None:
         pass
@@ -454,10 +458,6 @@ class SMOWorld(World):
                 else:
                     break
 
-        for item in self.multiworld.early_items[self.player]:
-            while item in pool:
-                pool.remove(item)
-
         locations : list = []
 
         for location in self.get_locations():
@@ -497,7 +497,7 @@ class SMOWorld(World):
             active = {location.name for location in self.get_locations()}
             captures = active.intersection(capture_items)
             # An active check can need an unlock from an omitted kingdom or a later goal.
-            for name, requirements in capture_location_requirements(self.options):
+            for name, requirements in capture_location_requirements(self.options, self.reachability_version):
                 if name in active:
                     captures.update(CaptureRule(self.player, *requirements).item_names())
             if self.short_route:
@@ -506,9 +506,10 @@ class SMOWorld(World):
                         if isinstance(entrance.access_rule, CaptureRule):
                             captures.update(entrance.access_rule.item_names())
             inventory = self.options.start_inventory.value
-            early_items = self.multiworld.early_items[self.player]
+            # AP draws early placements from this pool. Only a precollected
+            # unlock replaces its shuffled copy.
             pool.extend(name for name in capture_items
-                        if name in captures and not inventory.get(name) and name not in early_items)
+                        if name in captures and not inventory.get(name))
 
         if self.kingdom_permits:
             inventory = self.options.start_inventory.value
@@ -822,6 +823,10 @@ class SMOWorld(World):
         
         # Parse moon count requirements for each kingdom
         relevant_data["MoonCounts"] = slot_data["counts"]
+        version = slot_data.get("reachability_version", 1)
+        if type(version) is not int or version not in (1, 2):
+            raise ValueError(f"Unsupported Odyssey reachability version: {version!r}")
+        relevant_data["reachability_version"] = version
         relevant_data["EarlyKingdomOrder"] = validate_order(slot_data.get(SLOT_KEY, ()))
         relevant_data["ShortKingdomRoute"] = validate_short_route(slot_data.get(SHORT_KEY, ()))
         relevant_data[PERMIT_KEY] = slot_data.get(PERMIT_KEY) is True

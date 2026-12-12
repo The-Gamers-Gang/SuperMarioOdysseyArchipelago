@@ -1877,6 +1877,8 @@ loc_Darker = {
     "Darker Side - A Long Journey's End!": 1061,
 }
 
+# Reserved for compatibility. Invisibility Hat is a post-victory reward,
+# so no supported goal can place a randomized check here.
 loc_Darker_Outfit = {
     "Invisibility Hat": 2581
 }
@@ -2100,6 +2102,17 @@ post_game_locations_list = [
     loc_Bowser_Postgame,
     loc_Moon_Postgame
 ]
+
+# The Desert Wanderer travels in order. His conversations are independent
+# of which randomized item a player receives from each visit.
+TOURIST_STOPS = (
+    "Metro Kingdom - A Tourist in the Metro Kingdom!",
+    "Cascade Kingdom - A Tourist in the Cascade Kingdom!",
+    "Luncheon Kingdom - A Tourist in the Luncheon Kingdom!",
+    "Moon Kingdom - A Tourist in the Moon Kingdom",
+    "Mushroom Kingdom - A Tourist in the Mushroom Kingdom",
+    "Sand Kingdom - Round-the-World Tourist",
+)
 
 goals_table = {
     2 : "Sand Kingdom - The Hole in the Desert",
