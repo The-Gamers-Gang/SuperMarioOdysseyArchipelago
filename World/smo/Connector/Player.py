@@ -1,4 +1,4 @@
-from .Data import moon_list, id_to_name
+from .Data import moon_list, legacy_moon_list, id_to_name
 from ..Locations import goals_table, locations_table
 
 class SMOPlayer:
@@ -22,7 +22,7 @@ class SMOPlayer:
         "Luncheon Multi-Moon": 5,
         "Ruined Multi-Moon": 1,
         "Bowser Multi-Moon": 4,
-        "Mushroom Multi-Moon": 5,
+        "Mushroom Multi-Moon": 6,
         "Dark Side Multi-Moon": 1,
         "Darker Side Multi-Moon": 1
     }
@@ -52,6 +52,9 @@ class SMOPlayer:
     current_home_stage : str = ""
 
     def __init__(self):
+        self.reward_version = 2
+        self.messages = []
+        self.world_scenarios = dict(type(self).world_scenarios)
         self.reset_moons()
 
     def reset_moons(self):
@@ -109,7 +112,12 @@ class SMOPlayer:
         if item_name in self.MAX_MOONS:
             if self.moons[item_name] >= self.MAX_MOONS[item_name]:
                 return -1
-        moon_id : int = moon_list["Mushroom" if item_name == "Power Star" else item_name.split(" ")[0]][self.moons[item_name]]
+        kingdom = "Mushroom" if item_name == "Power Star" else item_name.split(" ")[0]
+        offset = self.moons[item_name]
+        ids = (moon_list if self.reward_version >= 2 else legacy_moon_list)[kingdom]
+        if offset < 0 or offset >= len(ids):
+            return -1
+        moon_id = ids[offset]
         self.moons[item_name] += 1
         return moon_id
 

@@ -1,4 +1,3 @@
-import random
 import os
 from math import floor
 from typing import Mapping, Any, TextIO
@@ -193,13 +192,15 @@ class SMOWorld(World):
                 "shine_items" : self.shine_items, "shine_replace_data" : self.shine_replace_data, "shine_colors" : self.shine_colors,
                 "shop_games" : self.shop_games, "shop_players" : self.shop_players, "shop_ap_items" : self.shop_ap_items,
                 "shop_replace_data" : self.shop_replace_data, "coin_values" : self.coin_values,
-                "regionals" : False,
+                "regionals" : False, "moon_reward_version": 2,
                 **({SLOT_KEY: list(self.early_kingdom_order)} if self.early_kingdom_order else {}),
                 **({SHORT_KEY: list(self.short_route)} if self.short_route else {}),
                 **({PERMIT_KEY: True} if self.kingdom_permits else {}),
                 **({LAKE_PAINTING_SLOT_KEY: True} if self.lake_painting else {})}
 
     def create_regions(self):
+        self.coin_values = {}
+        self.color_list = []
         self.moon_counts = dict(self.moon_counts)
         # Check if this is Universal Tracker generation using existing slot data
         if getattr(self.multiworld, "generation_is_fake", False):
@@ -282,6 +283,12 @@ class SMOWorld(World):
 
     def set_rules(self):
         set_rules(self, self.options)
+        if not self.short_route:
+            # A different Multi-Moon of the same type must not satisfy this goal.
+            target = goals_table[self.options.goal.value]
+            self.multiworld.completion_condition[self.player] = (
+                lambda state: state.can_reach_location(target, self.player)
+            )
 
     def create_item(self, name: str) -> Item:
         item_id = self.item_name_to_id[name]
@@ -312,6 +319,13 @@ class SMOWorld(World):
 
     def create_items(self):
         pool : list = []
+        # Reserve the addressed reward before sizing the pool. Regular Moon
+        # keeps its ordinary AP placement at 2499. Short Moon is already locked.
+        goal = goals_table[self.options.goal.value]
+        if self.options.goal != self.options.goal.option_moon:
+            kingdom = next(k for k, targets in multi_moons.items() if goal in targets)
+            prefix = f"{kingdom} Side" if kingdom in ("Dark", "Darker") else kingdom
+            self.get_location(goal).place_locked_item(self.create_item(f"{prefix} Multi-Moon"))
 
         # Beat the Game
         if self.options.goal > self.options.goal.option_moon:
@@ -377,14 +391,14 @@ class SMOWorld(World):
         if self.options.goal == self.options.goal.option_dark:
             kingdoms : list = list(range(15))
             while sum(revised_counts[0:15]) < self.moon_counts["dark"]:
-                index = kingdoms[random.randint(0, len(kingdoms) - 1)]
+                index = self.random.choice(kingdoms)
                 revised_counts[index] += 1
                 if revised_counts[index] == self.max_checks[world_list[index].lower()]:
                     kingdoms.remove(index)
         elif self.options.goal == self.options.goal.option_darker:
             kingdoms: list = list(range(16))
             while sum(revised_counts[0:16]) < self.moon_counts["darker"]:
-                index = kingdoms[random.randint(0, len(kingdoms) - 1)]
+                index = self.random.choice(kingdoms)
                 revised_counts[index] += 1
                 if revised_counts[index] == self.max_checks[world_list[index].lower()]:
                     kingdoms.remove(index)
@@ -473,7 +487,7 @@ class SMOWorld(World):
         # Shop sanity shuffle
         if self.options.shop_sanity == "shuffle":
             while len(item_names) > 0:
-                item = item_names.pop(random.randint(0, len(item_names) - 1))
+                item = item_names.pop(self.random.randint(0, len(item_names) - 1))
                 self.get_location(item).place_locked_item(self.create_item(item))
 
         if self.options.capture_sanity.value:
@@ -499,10 +513,16 @@ class SMOWorld(World):
                         if not inventory.get(PERMIT_NAMES[world_id]))
 
         # Remove start_inventory items from pool
-        for start_item in self.options.start_inventory:
+        for start_item, count in self.options.start_inventory.value.items():
             if start_item in PERMIT_IDS or (self.options.capture_sanity.value and start_item in capture_items):
+                if count > 1:
+                    raise ValueError(f"start_inventory supports one {start_item}, got {count}")
                 continue
-            for num in range(self.options.start_inventory[start_item]):
+            available = pool.count(start_item)
+            if count > available:
+                raise ValueError(f"start_inventory requests {count} x {start_item}, but only {available} "
+                                 "can be removed with these kingdom, story and shop settings")
+            for _ in range(count):
                 pool.remove(start_item)
 
         #print(len(pool), len(list(self.multiworld.get_unfilled_locations(self.player))))
@@ -516,6 +536,20 @@ class SMOWorld(World):
 
         for i in pool:
             self.multiworld.itempool += [self.create_item(i)]
+        # Check the generated plus precollected inventory against the same native
+        # tables used by the connector, before AP starts placement.
+        from .Connector.Player import SMOPlayer
+        replay = SMOPlayer()
+        grants = set()
+        locked = [loc.item for loc in self.get_locations() if loc.item]
+        starts = self.multiworld.precollected_items[self.player]
+        for name in pool + [item.name for item in (*locked, *starts)]:
+            if name in moon_types:
+                native_id = replay.get_next_moon(moon_types[name])
+                if native_id < 0 or native_id in grants:
+                    raise ValueError(f"Invalid or duplicate native grant for {name}")
+                grants.add(native_id)
+
         # Reset placed counts so multi worlds support more than one SMO instance
         for key in self.placed_counts.keys():
             self.placed_counts[key] = 0
@@ -534,7 +568,7 @@ class SMOWorld(World):
             for kingdom in kingdoms:
                 count += self.moon_counts[kingdom]
             while count != 124 and len(kingdoms) > 0:
-                selected = kingdoms[random.randint(0, len(kingdoms)-1)]
+                selected = self.random.choice(kingdoms)
                 self.moon_counts[selected] += 1
                 count += 1
                 if self.moon_counts[selected] == self.max_counts[selected]:
@@ -552,18 +586,18 @@ class SMOWorld(World):
             for kingdom in kingdoms:
                 count += self.moon_counts[kingdom]
             while count != 124:
-                selected = kingdoms[random.randint(0, len(kingdoms)-1)]
+                selected = self.random.choice(kingdoms)
                 self.moon_counts[selected] += 1
                 count += 1
                 if self.moon_counts[selected] == self.max_counts[selected]:
                     kingdoms.remove(selected)
         elif self.options.counts == 3:
             for key in self.moon_counts.keys():
-                self.moon_counts[key] = random.randint(int(self.moon_counts[key] * 0.8), int(self.moon_counts[key] * 1.25))
+                self.moon_counts[key] = self.random.randint(int(self.moon_counts[key] * 0.8), int(self.moon_counts[key] * 1.25))
 
         elif self.options.counts == 4:
             for key in self.moon_counts.keys():
-                self.moon_counts[key] = random.randint(int(self.moon_counts[key] * 1.0), int(self.moon_counts[key] * 2.0))
+                self.moon_counts[key] = self.random.randint(int(self.moon_counts[key] * 1.0), int(self.moon_counts[key] * 2.0))
         if self.moon_counts["dark"] > self.moon_counts["darker"]:
             temp = self.moon_counts["darker"]
             self.moon_counts["darker"] = self.moon_counts["dark"]
@@ -587,35 +621,30 @@ class SMOWorld(World):
             #     self.outfit_moon_counts[key] = self.moon_counts["dark"] - 1
 
     def post_fill(self) -> None:
-        for player in range(1, self.multiworld.players + 1):
-            if not player in self.coin_values:
-                self.coin_values[player] = {}
-            for location in self.multiworld.get_locations(player):
-                if location.item.player == self.player:
-                    if location.item.game == self.game and location.item.name == "Coins":
-                        rand_num = self.random.randint(0,99)
-                        if rand_num < 44:
-                            coin_amount = self.random.randint(50, 100)
-                            location.item.name = f"{str(coin_amount)} " + location.item.name
-                            self.coin_values[location.player][location.address] = coin_amount
-                        elif rand_num < 74:
-                            coin_amount = self.random.randint(101, 250)
-                            location.item.name = f"{str(coin_amount)} " + location.item.name
-                            self.coin_values[location.player][location.address] = coin_amount
-                        elif rand_num < 89:
-                            coin_amount = self.random.randint(251, 500)
-                            location.item.name = f"{str(coin_amount)} " + location.item.name
-                            self.coin_values[location.player][location.address] = coin_amount
-                        elif rand_num < 96:
-                            coin_amount = self.random.randint(501, 750)
-                            location.item.name = f"{str(coin_amount)} " + location.item.name
-                            self.coin_values[location.player][location.address] = coin_amount
-                        elif rand_num < 100:
-                            coin_amount = self.random.randint(751, 1000)
-                            location.item.name = f"{str(coin_amount)} " + location.item.name
-                            self.coin_values[location.player][location.address] = coin_amount
+        # Balancing moves item objects between hosts after this hook. Preserve
+        # the amount on the item without mutating the canonical AP name.
+        for location in self.multiworld.get_locations():
+            item = location.item
+            if item and item.player == self.player and item.name == "Coins":
+                roll = self.random.randrange(100)
+                for upper, lo, hi in ((44, 50, 100), (74, 101, 250), (89, 251, 500),
+                                      (96, 501, 750), (100, 751, 1000)):
+                    if roll < upper:
+                        item.coin_amount = self.random.randint(lo, hi)
+                        break
 
+    def finalize_multiworld(self) -> None:
+        # AP 0.6.8 calls this after progression balancing, before generating slot data.
+        self.coin_values = {host: {} for host in self.multiworld.player_ids}
+        for location in self.multiworld.get_locations():
+            item = location.item
+            if item and item.player == self.player and item.name == "Coins":
+                self.coin_values[location.player][location.address] = item.coin_amount
 
+        def display_name(item):
+            if item.game == self.game and item.name == "Coins":
+                return f"{item.coin_amount} Coins"
+            return item.name.replace("_", " ")
 
         self.shine_replace_data = {world_id: {} for world_id in range(len(location_hint_list))}
         self.shine_items = {world_id: [] for world_id in range(len(location_hint_list))}
@@ -624,7 +653,7 @@ class SMOWorld(World):
         for location in self.multiworld.get_locations(self.player):
             ap_id = self.location_name_to_id[location.name]
             native_ids = LAKE_PAINTING_MOONS if ap_id == LAKE_PAINTING_ID else (ap_id,)
-            item_name = location.item.name.replace("_", " ")
+            item_name = display_name(location.item)
             for world_id in range(len(location_hint_list)):
                 if any(native_id in location_hint_list[world_id] for native_id in native_ids):
                     if item_name not in self.shine_items[world_id]:
@@ -634,18 +663,18 @@ class SMOWorld(World):
         for world_id in range(len(location_hint_list)):
             self.shine_items[world_id] = sorted(self.shine_items[world_id])
 
-        for world_id in range(len(location_hint_list)):
-            for hint_id in range(len(location_hint_list[world_id])):
-                for key in list(location_hint_list[world_id].keys()):
-                    if location_hint_list[world_id][key] == hint_id:
-                        loc_name = (LAKE_PAINTING_CHECK if self.lake_painting and key in LAKE_PAINTING_MOONS
-                                    else self.location_id_to_name[key])
-                        if loc_name in self.multiworld.regions.location_cache[self.player]:
-                            location = self.multiworld.get_location(loc_name, self.player)
-                            name_index : int = self.shine_items[world_id].index(location.item.name.replace("_", " "))
-                            self.shine_replace_data[world_id][hint_id] = [-1, name_index]
-                        else:
-                            self.shine_replace_data[world_id][hint_id] = [-1, 255]
+        for world_id, hints in enumerate(location_hint_list):
+            # Entries at 98/99 are intentionally sparse. Older readers use len()
+            # to determine the highest index, so also transmit each empty slot.
+            table = self.shine_replace_data[world_id]
+            for hint_id in range(max(hints.values(), default=-1) + 1):
+                table[hint_id] = [-1, 255]
+            for key, hint_id in hints.items():
+                loc_name = (LAKE_PAINTING_CHECK if self.lake_painting and key in LAKE_PAINTING_MOONS
+                            else self.location_id_to_name[key])
+                if loc_name in self.multiworld.regions.location_cache[self.player]:
+                    location = self.get_location(loc_name)
+                    table[hint_id] = [-1, self.shine_items[world_id].index(display_name(location.item))]
 
         match self.options.colors.value:
             case self.options.colors.option_off:
@@ -726,8 +755,8 @@ class SMOWorld(World):
             if location.name in shop_items or location.name in outfits or "Shopping" in location.name:
                 if not self.multiworld.get_player_name(location.item.player) in self.shop_players:
                     self.shop_players.append(self.multiworld.get_player_name(location.item.player))
-                if not location.item.name in self.shop_ap_items:
-                    self.shop_ap_items.append(location.item.name.replace("_", " "))
+                if display_name(location.item) not in self.shop_ap_items:
+                    self.shop_ap_items.append(display_name(location.item))
                 if not location.item.game in self.shop_games:
                     self.shop_games.append(location.item.game.replace("_", " "))
         self.shop_games = sorted(self.shop_games)
@@ -738,24 +767,24 @@ class SMOWorld(World):
                     if "Shopping" in location.name:
                         self.shop_replace_data["moons"][self.location_name_to_id[location.name]] = [self.shop_games.index(location.item.game.replace("_", " ")),
                         self.shop_players.index(self.multiworld.get_player_name(location.item.player)),
-                        self.shop_ap_items.index(location.item.name.replace("_", " ")), location.item.classification.value]
+                        self.shop_ap_items.index(display_name(location.item)), location.item.classification.value]
                     else:
                         if 2539 > self.location_name_to_id[location.name] > 2500 or 2582 > self.location_name_to_id[location.name] > 2576:
                             self.shop_replace_data["caps"][self.location_name_to_id[location.name]] = [self.shop_games.index(location.item.game.replace("_", " ")),
                             self.shop_players.index(self.multiworld.get_player_name(location.item.player)),
-                            self.shop_ap_items.index( location.item.name.replace("_", " ")), location.item.classification.value]
+                            self.shop_ap_items.index( display_name(location.item)), location.item.classification.value]
                         if self.location_name_to_id[location.name] > 2538:
                             self.shop_replace_data["clothes"][self.location_name_to_id[location.name]] = [self.shop_games.index(location.item.game.replace("_", " ")),
                             self.shop_players.index(self.multiworld.get_player_name(location.item.player)),
-                            self.shop_ap_items.index(location.item.name.replace("_", " ")), location.item.classification.value]
+                            self.shop_ap_items.index(display_name(location.item)), location.item.classification.value]
                 if location.name in stickers:
                     self.shop_replace_data["stickers"][self.location_name_to_id[location.name]] = [self.shop_games.index(location.item.game.replace("_", " ")),
                     self.shop_players.index(self.multiworld.get_player_name(location.item.player)),
-                    self.shop_ap_items.index(location.item.name.replace("_", " ")), location.item.classification.value]
+                    self.shop_ap_items.index(display_name(location.item)), location.item.classification.value]
                 if location.name in souvenirs:
                     self.shop_replace_data["souvenirs"][self.location_name_to_id[location.name]] = [self.shop_games.index(location.item.game.replace("_", " ")),
                     self.shop_players.index(self.multiworld.get_player_name(location.item.player)),
-                    self.shop_ap_items.index(location.item.name.replace("_", " ")), location.item.classification.value]
+                    self.shop_ap_items.index(display_name(location.item)), location.item.classification.value]
 
     def write_spoiler_header(self, spoiler_handle: TextIO) -> None:
         if self.kingdom_permits:
