@@ -101,13 +101,12 @@ nn::Result SocketClient::init(const char* ip, u16 port) {
     udpAddress.family = 2;
     this->mUdpAddress = udpAddress;
     this->mHasRecvUdp = false;
-    this->mPacketQueueOpen = true;
+    this->mPacketQueueOpen = false;
 
     this->socket_log_state = SOCKET_LOG_CONNECTED;
 
     Logger::log("Socket fd: %d\n", socket_log_socket);
 
-    startThreads();  // start recv and send threads after succesful connection
 
     // send init packet to server once we connect (an issue with the server prevents this from working properly, waiting for a fix to implement)
     
@@ -130,12 +129,15 @@ nn::Result SocketClient::init(const char* ip, u16 port) {
         initPacket.conType = ConnectionTypes::RECONNECT;
     }
 
-    send(&initPacket);
-
-    // on a reconnect, resend some maybe missing packets
-    if (initPacket.conType == ConnectionTypes::RECONNECT) {
-      client->resendInitPackets();
-    } else {
+    // Do not allow queued packets to precede the handshake on a reused socket.
+    if (!send(&initPacket)) {
+        closeSocket();
+        reconnectRequested.store(false);
+        return -1;
+    }
+    mPacketQueueOpen.store(true);
+    startThreads();
+    if (initPacket.conType == ConnectionTypes::INIT) {
         // empty TagInf
         TagInf tagInf;
         tagInf.mUserID = initPacket.mUserID;
@@ -198,7 +200,8 @@ const char* SocketClient::getUdpStateChar() {
 }
 bool SocketClient::send(Packet *packet) {
 
-    if (this->socket_log_state != SOCKET_LOG_CONNECTED || packet == nullptr)
+    if (this->socket_log_state != SOCKET_LOG_CONNECTED || !packet
+            || (!mPacketQueueOpen.load() && packet->mType != PLAYERCON))
         return false;
 
     char* buffer = reinterpret_cast<char*>(packet);
@@ -281,6 +284,14 @@ bool SocketClient::recv() {
 }
 
 namespace {
+// These sizes are the fixed bodies serialized by the AP connector.
+static_assert(sizeof(Check) - sizeof(Packet) == 80);
+static_assert(sizeof(ShineChecks) - sizeof(Packet) == 200);
+static_assert(sizeof(ShineReplacePacket) - sizeof(Packet) == 200);
+static_assert(sizeof(ShineColor) - sizeof(Packet) == 153);
+static_assert(sizeof(ShopReplacePacket) - sizeof(Packet) == 177);
+static_assert(sizeof(ApInfo) - sizeof(Packet) == 128);
+static_assert(sizeof(ArchipelagoChatMessage) - sizeof(Packet) == 225);
 bool validFrame(const Packet& header) {
     const auto bytes = header.mPacketSize + sizeof(Packet);
     if (header.mPacketSize < 0 || bytes > MAXPACKSIZE) return false;
@@ -415,7 +426,9 @@ bool SocketClient::tryReconnect() {
 
     Logger::log("Attempting to Reconnect.\n");
 
-    if (closeSocket()) { // unfortunately we cannot use the same fd from the previous connection, so close the socket entirely and attempt a new connection.
+    if (closeSocket()) {
+        clearMessageQueues();
+        nn::os::SleepThread(nn::TimeSpan::FromNanoSeconds(250000000));
         if (init(sock_ip, port).isSuccess()) { // call init again
             Logger::log("Reconnect Successful.\n");
             return true;
@@ -432,6 +445,10 @@ bool SocketClient::closeSocket() {
     mHasRecvUdp = false;
     mUdpAddress.port = 0;
     mPacketQueueOpen = false;
+    if (socket_log_state == SOCKET_LOG_CONNECTED && mUdpSocket >= 0) {
+        nn::socket::Close(mUdpSocket);
+        mUdpSocket = -1;
+    }
 
     bool result = false;
 
@@ -498,7 +515,9 @@ void SocketClient::sendFunc() {
 
     Logger::log("Starting Send Thread.\n");
 
-    while (trySendQueue() || socket_log_state != SOCKET_LOG_DISCONNECTED) {}
+    // A temporarily closed socket during reconnect must not terminate this
+    // worker. Only the receiver's shutdown sentinel ends the send loop.
+    while (trySendQueue()) {}
 
     Logger::log("Sending packet failed!\n");
     Logger::log("Ending Send Thread.\n");
@@ -534,11 +553,9 @@ bool SocketClient::trySendQueue() {
     Packet* curPacket = (Packet*)mSendQueue.pop(sead::MessageQueue::BlockType::Blocking);
 
     if (!curPacket) return false;
-    bool successful = send(curPacket);
-
+    send(curPacket);
     mHeap->free(curPacket);
-
-    return successful;
+    return true;
 }
 
 Packet* SocketClient::tryGetPacket(sead::MessageQueue::BlockType blockType) {
@@ -549,14 +566,10 @@ void SocketClient::clearMessageQueues() {
     bool prevQueueOpenness = this->mPacketQueueOpen;
     this->mPacketQueueOpen = false;
 
-    while (mSendQueue.getCount() > 0) {
-        Packet* curPacket = (Packet*)mSendQueue.pop(sead::MessageQueue::BlockType::Blocking);
-        mHeap->free(curPacket);
-    }
-
-    while (mRecvQueue.getCount() > 0) {
-        Packet* curPacket = (Packet*)mRecvQueue.pop(sead::MessageQueue::BlockType::Blocking);
-        mHeap->free(curPacket);
+    // Another consumer may remove the last entry between getCount and pop.
+    for (auto* queue : {&mSendQueue, &mRecvQueue}) {
+        while (auto value = queue->pop(sead::MessageQueue::BlockType::NonBlocking))
+            mHeap->free(reinterpret_cast<Packet*>(value));
     }
 
     this->mPacketQueueOpen = prevQueueOpenness;

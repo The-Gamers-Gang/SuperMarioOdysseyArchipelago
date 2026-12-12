@@ -460,6 +460,7 @@ void Client::pumpGamePackets() {
             case PacketType::CLIENTINIT: {
                 announceStage = true;
                 reliableChecks = false;
+                resendInitPackets();
                 InitPacket* initPacket = (InitPacket*)curPacket;
                 Logger::log("Server Max Player Size: %d\n", initPacket->maxPlayers);
                 maxPuppets = initPacket->maxPlayers - 1;
