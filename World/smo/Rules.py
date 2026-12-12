@@ -25,6 +25,19 @@ MOON_WEDDING_ACCESS = (*MOON_CAVERN_TRAVEL, "Chargin' Chuck", "Broode's Chain Ch
 LUNCHEON_VOLCANO_ACCESS = ("Lava Bubble", "Volbonan", "Meat")
 
 
+def postgame_outfits(world):
+    goal = world.options.goal
+    if goal.value == goal.option_dark:
+        limit = world.moon_counts["dark"]
+    elif goal.value == goal.option_darker:
+        limit = world.moon_counts["darker"]
+    else:
+        return
+    for name, threshold in world.outfit_moon_counts.items():
+        if threshold < limit:
+            yield name, threshold
+
+
 def set_rules(self, options : SMOOptions) -> None:
     """ Sets the placement rules for Super Mario Odyssey.
         Args:
@@ -141,10 +154,10 @@ def set_rules(self, options : SMOOptions) -> None:
                  lambda state: state.has("Doctor Headwear", self.player) and state.has("Doctor Outfit", self.player))
         set_location_rule("Mushroom Kingdom - Totally Classic",
                  lambda state: (state.has("Mario 64 Cap", self.player) and state.has("Mario 64 Suit", self.player)) or (
-                             state.has("Metal Mario Cap", self.player) and state.has("Metal Mario Clothes", self.player)))
+                             state.has("Metal Mario Cap", self.player) and state.has("Metal Mario Suit", self.player)))
         set_location_rule("Mushroom Kingdom - Courtyard Chest Trap",
                  lambda state: (state.has("Mario 64 Cap", self.player) and state.has("Mario 64 Suit", self.player)) or (
-                             state.has("Metal Mario Cap", self.player) and state.has("Metal Mario Clothes", self.player)))
+                             state.has("Metal Mario Cap", self.player) and state.has("Metal Mario Suit", self.player)))
         set_location_rule("Metro Kingdom - Surprise Clown!",
                  lambda state: state.has("Clown Hat", self.player) and state.has("Clown Suit", self.player))
 
@@ -182,77 +195,9 @@ def set_rules(self, options : SMOOptions) -> None:
         set_location_rule("Bowser Kingdom - Taking Notes: In the Folding Screen",
                  lambda state: state.has("Samurai Helmet", self.player) and state.has("Samurai Armor", self.player))
 
-    # Post Game Outfits
-    if self.options.goal > self.options.goal.option_moon:
-        for outfit in self.outfit_moon_counts.keys():
-            if self.options.goal > self.options.goal.option_dark:
-                if self.outfit_moon_counts[outfit] < self.moon_counts["dark"]:
-                    set_location_rule(outfit,
-                         lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-                             outfit] or state.has(outfit, self.player))
-            elif self.options.goal > self.options.goal.option_darker:
-                if self.outfit_moon_counts[outfit] < self.moon_counts["darker"]:
-                    set_location_rule(outfit,
-                             lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-                                 outfit] or state.has(outfit, self.player))
-
-        # set_rule(self.multiworld.get_location("Luigi Cap", self.player),
-        #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-        #              "Luigi Cap"] or state.has("Luigi Cap", self.player))
-        # set_rule(self.multiworld.get_location("Luigi Suit", self.player),
-        #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-        #              "Luigi Suit"] or state.has("Luigi Suit", self.player))
-        # set_rule(self.multiworld.get_location("Doctor Headwear", self.player),
-        #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-        #              "Doctor Headwear"] or state.has("Doctor Headwear", self.player))
-        # set_rule(self.multiworld.get_location("Doctor Outfit", self.player),
-        #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-        #              "Doctor Outfit"] or state.has("Doctor Outfit", self.player))
-        # set_rule(self.multiworld.get_location("Waluigi Cap", self.player),
-        #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-        #              "Waluigi Cap"] or state.has("Waluigi Cap", self.player))
-        # set_rule(self.multiworld.get_location("Waluigi Suit", self.player),
-        #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-        #              "Waluigi Suit"] or state.has("Waluigi Suit", self.player))
-        # set_rule(self.multiworld.get_location("Diddy Kong Hat", self.player),
-        #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-        #              "Diddy Kong Hat"] or state.has("Diddy Kong Hat", self.player))
-        # set_rule(self.multiworld.get_location("Diddy Kong Suit", self.player),
-        #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-        #              "Diddy Kong Suit"] or state.has("Diddy Kong Suit", self.player))
-        # set_rule(self.multiworld.get_location("Wario Cap", self.player),
-        #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-        #              "Wario Cap"] or state.has("Wario Cap", self.player))
-        # set_rule(self.multiworld.get_location("Wario Suit", self.player),
-        #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-        #              "Wario Suit"] or state.has("Wario Suit", self.player))
-        # set_rule(self.multiworld.get_location("Hakama", self.player),
-        #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-        #              "Hakama"] or state.has("Hakama", self.player))
-        # set_rule(self.multiworld.get_location("Bowser's Top Hat", self.player),
-        #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-        #              "Bowser's Top Hat"] or state.has("Bowser's Top Hat", self.player))
-        # set_rule(self.multiworld.get_location("Bowser's Tuxedo", self.player),
-        #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-        #              "Bowser's Tuxedo"] or state.has("Bowser's Tuxedo", self.player))
-        # set_rule(self.multiworld.get_location("Bridal Veil", self.player),
-        #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-        #              "Bridal Veil"] or state.has("Bridal Veil", self.player))
-        # set_rule(self.multiworld.get_location("Bridal Gown", self.player),
-        #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-        #              "Bridal Gown"] or state.has("Bridal Gown", self.player))
-        # set_rule(self.multiworld.get_location("Gold Mario Cap", self.player),
-        #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-        #              "Gold Mario Cap"] or state.has("Gold Mario Cap", self.player))
-        # set_rule(self.multiworld.get_location("Gold Mario Suit", self.player),
-        #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-        #              "Gold Mario Suit"] or state.has("Gold Mario Suit", self.player))
-        # set_rule(self.multiworld.get_location("Metal Mario Cap", self.player),
-        #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-        #              "Metal Mario Cap"] or state.has("Metal Mario Cap", self.player))
-        # set_rule(self.multiworld.get_location("Metal Mario Suit", self.player),
-        #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
-        #              "Metal Mario Suit"] or state.has("Metal Mario Suit", self.player))
+    for outfit, threshold in postgame_outfits(self):
+        set_location_rule(outfit, lambda state, required=threshold:
+                          total_moons(self, state, self.player) >= required)
 
     if options.capture_sanity.value:
         locations = active if active is not None else {loc.name: loc for loc in self.get_locations()}
@@ -484,6 +429,8 @@ def capture_location_requirements(options: SMOOptions):
         # Seaside
         yield "Seaside Kingdom - Love by the Seaside", ("Goomba",)
         yield "Seaside Kingdom - The Stone Pillar Seal", ("Gushen",)
+        # Swim the tunnel as Cheep Cheep or fly from the Stone Pillar as Gushen.
+        yield "Seaside Kingdom - The Lighthouse Seal", (("Cheep Cheep", "Gushen"),)
         yield "Seaside Kingdom - On the Cliff Overlooking the Beach", ("Gushen",)
         yield "Seaside Kingdom - Ride the Jetstream", ("Gushen",)
         yield "Seaside Kingdom - Good Job, Captain Toad!", ("Gushen",)

@@ -3,7 +3,7 @@ from .KingdomOrder import EARLY_KINGDOMS, SHORT_KINGDOMS, PERMIT_NAMES, permit_b
 from BaseClasses import Region
 from . import world_list
 from .Options import SMOOptions
-from .Rules import CaptureRule, LUNCHEON_VOLCANO_ACCESS, MOON_WEDDING_ACCESS
+from .Rules import postgame_outfits, CaptureRule, LUNCHEON_VOLCANO_ACCESS, MOON_WEDDING_ACCESS
 from .Locations import SMOLocation, LAKE_PAINTING_CHECK, loc_Cap, loc_Cascade, loc_Cascade_Revisit, \
     loc_Sand, loc_Lake, loc_Wooded, loc_Cloud, loc_Lost, loc_Lost_Revisit, loc_Metro, \
     loc_Snow, loc_Seaside, loc_Luncheon, loc_Ruined, loc_Bowser, loc_Moon, \
@@ -365,14 +365,8 @@ def create_regions(self, world, player):
     if self.options.goal > self.options.goal.option_moon:
         create_locs(regMoonShop, *loc_Moon_Shop.keys())
         create_locs(regMushroomShop, *loc_Mushroom_Shop.keys())
-        for outfit in self.outfit_moon_counts.keys():
-            if self.options.goal == self.options.goal.option_dark:
-                if self.outfit_moon_counts[outfit] < self.moon_counts["dark"]:
-                    create_locs(regPostGameShop, outfit)
-            elif self.options.goal == self.options.goal.option_darker:
-                if self.outfit_moon_counts[outfit] < self.moon_counts["darker"]:
-                    create_locs(regPostGameShop, outfit)
-
+        for outfit, _ in postgame_outfits(self):
+            create_locs(regPostGameShop, outfit)
 
     if self.options.goal > self.options.goal.option_dark:
         create_locs(regDarkOutfit, *loc_Dark_Outfit.keys())

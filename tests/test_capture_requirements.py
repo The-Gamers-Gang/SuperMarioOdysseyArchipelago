@@ -22,6 +22,39 @@ class CaptureRequirementsTest(unittest.TestCase):
         for name in ("Fork Flickin' to the Summit", "Fork Flickin' Detour"):
             self.assertEqual(rules[f"Luncheon Kingdom - {name}"], ("Lava Bubble", "Volbonan"))
 
+    def test_seaside_lighthouse_seal_accepts_either_capture_route(self):
+        options = SimpleNamespace(
+            goal=self.options.Goal.from_any("moon"),
+            capture_sanity=self.options.CaptureSanity.from_any(True),
+        )
+        rules = dict(self.world_module.capture_location_requirements(options))
+        rule = self.world_module.CaptureRule(1, *rules["Seaside Kingdom - The Lighthouse Seal"])
+
+        for inventory, reachable in (
+            (set(), False),
+            ({"Cheep Cheep (Snow Kingdom)"}, False),
+            ({"Cheep Cheep"}, True),
+            ({"Gushen"}, True),
+        ):
+            with self.subTest(inventory=inventory):
+                state = SimpleNamespace(has_any=lambda items, player: bool(inventory.intersection(items)))
+                self.assertEqual(rule(state), reachable)
+
+    def test_postgame_outfits_use_selected_goal_and_own_threshold(self):
+        rules = import_module(f"{self.world_module.__name__}.Rules")
+        world = SimpleNamespace(
+            moon_counts={"dark": 250, "darker": 500},
+            outfit_moon_counts=self.world_module.SMOWorld.outfit_moon_counts,
+        )
+        for goal, expected in (("moon", 0), ("dark", 4), ("darker", 15)):
+            world.options = SimpleNamespace(goal=self.options.Goal.from_any(goal))
+            gates = dict(rules.postgame_outfits(world))
+            self.assertEqual(len(gates), expected)
+            if expected:
+                self.assertEqual(gates["Luigi Cap"], 160)
+                self.assertEqual(gates["Doctor Outfit"], 240)
+            self.assertEqual("Waluigi Cap" in gates, goal == "darker")
+
     def test_capture_rules_reference_registered_locations_and_unlocks(self):
         options = SimpleNamespace(
             goal=self.options.Goal.from_any("darker"),

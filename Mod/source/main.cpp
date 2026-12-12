@@ -148,17 +148,13 @@ void updatePlayerInfo(GameDataHolderAccessor holder, PlayerActorBase* playerBase
 
         // Check for lost kingdom softlock state
         if (GameDataFunction::isCrashHome(holder)) {
-            if (strcmp(GameDataFunction::getCurrentStageName(holder), "ClashWorldHomeStage") == 0) {
-                int lostCount = 0;
-                for (int i = 1; i < 25; i++) {
-                    if (GameDataFunction::isGotShine(holder, GameDataFunction::getWorldIndexClash(), i))
-                        lostCount++;
-                }
-                if (lostCount < getUnlockShineNum(holder.mData, nullptr, GameDataFunction::getWorldIndexClash())) {
+            if (GameDataFunction::getCurrentWorldId(holder) == GameDataFunction::getWorldIndexClash()) {
+                // The stock departure predicate compares paid moons against the
+                // patched AP quota (zero on permit routes). Do not count AP
+                // checks as fuel or bypass the gate in a Lost sub-area.
+                if (GameDataFunction::isUnlockedNextWorld(holder)) {
                     GameDataFunction::repairHome(holder);
                     GameDataFunction::unlockWorld(holder, GameDataFunction::getWorldIndexClash());
-                } else {
-                    GameDataFunction::crashHome(holder);
                 }
             } else {
                 GameDataFunction::repairHome(holder);
