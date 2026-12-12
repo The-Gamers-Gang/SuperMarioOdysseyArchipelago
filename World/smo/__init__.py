@@ -292,7 +292,7 @@ class SMOWorld(World):
             if name == "Beat the Game" and self.options.goal == "moon":
                 classification = ItemClassification.progression_skip_balancing
             elif name in outfits:
-                if outfits.index(name) <= 33:
+                if outfits.index(name) <= 33 or name in ("Metal Mario Cap", "Metal Mario Suit"):
                     classification = ItemClassification.progression_skip_balancing
             elif name in shop_items:
                 # Until achievements implemented if possible

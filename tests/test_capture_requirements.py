@@ -40,6 +40,21 @@ class CaptureRequirementsTest(unittest.TestCase):
                 state = SimpleNamespace(has_any=lambda items, player: bool(inventory.intersection(items)))
                 self.assertEqual(rule(state), reachable)
 
+    def test_postgame_outfits_use_selected_goal_and_own_threshold(self):
+        rules = import_module(f"{self.world_module.__name__}.Rules")
+        world = SimpleNamespace(
+            moon_counts={"dark": 250, "darker": 500},
+            outfit_moon_counts=self.world_module.SMOWorld.outfit_moon_counts,
+        )
+        for goal, expected in (("moon", 0), ("dark", 4), ("darker", 15)):
+            world.options = SimpleNamespace(goal=self.options.Goal.from_any(goal))
+            gates = dict(rules.postgame_outfits(world))
+            self.assertEqual(len(gates), expected)
+            if expected:
+                self.assertEqual(gates["Luigi Cap"], 160)
+                self.assertEqual(gates["Doctor Outfit"], 240)
+            self.assertEqual("Waluigi Cap" in gates, goal == "darker")
+
     def test_capture_rules_reference_registered_locations_and_unlocks(self):
         options = SimpleNamespace(
             goal=self.options.Goal.from_any("darker"),
