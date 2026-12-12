@@ -1221,6 +1221,15 @@ moon_list = {
     ]
 }
 
+# v1 put the six Mushroom rematches at the start of Moon and skipped
+# six ordinary Stars. Preserve that ordering when replaying an older slot.
+legacy_moon_list = moon_list
+moon_list = {k: list(ids) for k, ids in legacy_moon_list.items()}
+moon_list["Mushroom"] = legacy_moon_list["Moon"][:6] + legacy_moon_list["Mushroom"]
+moon_list["Moon"] = legacy_moon_list["Moon"][6:]
+for kingdom, old, new in (("Snow", 30, 830), ("Bowser", 26, 690), ("Bowser", 52, 963)):
+    moon_list[kingdom][moon_list[kingdom].index(old)] = new
+
 world_prefixes = [
     "Cap",
     "Waterfall",

@@ -527,6 +527,7 @@ class SMOContext(CommonContext):
                 self.player_data.add_message(f"Connected to Archipelago as {me.name} playing Super Mario Odyssey")
                 if self.slot_data.get(PERMIT_KEY):
                     logger.info("Kingdom Permits is on. Use /permits to see open kingdoms and moon progress.")
+                self.player_data.reward_version = self.slot_data.get("moon_reward_version", 1)
                 self.player_data.goal = self.slot_data["goal"]
                 self.death_link_enabled = self.slot_data["death_link"]
                 self.logged_in = True
@@ -581,12 +582,11 @@ class SMOContext(CommonContext):
                     self.server_msgs.append({"cmd" : "Sync"})
                     return
 
-                self.player_data.item_index = start + len(items)
                 for index, item in enumerate(items, start):
                     net_item = NetworkItem(*item)
-                    self.full_inventory.append(net_item)
-
                     if net_item.item in PERMIT_WORLDS:
+                        self.full_inventory.append(net_item)
+                        self.player_data.item_index = index + 1
                         continue  # PermitState replaces the full set, including on reconnect.
                     packet = None
                     item_type = get_item_type(net_item.item)
@@ -598,8 +598,9 @@ class SMOContext(CommonContext):
                                 packet = Packet(guid=self.proxy_guid, packet_type=PacketType.Check,
                                     packet_data=[next_moon, ItemType.Moon, index, "", "", 0])
                             else:
-                                logger.info(f"Received nonexistent moon. This is either caused by a bug or the use of commands to give"
-                                            f" this slot more of a type of moon than can possibly exist.")
+                                logger.error("No native moon for AP item %s at index %s. Check the APWorld "
+                                             "version and use /sync after correcting the inventory.", net_item.item, index)
+                                return
                         # Regional Coins
                         case 4:
                             pass
@@ -609,11 +610,15 @@ class SMOContext(CommonContext):
                                             packet_data=[net_item.item - 3701, ItemType.Capture, index, "", "", 0])
                         # Filler
                         case -2:
-                            if str(net_item.location) in self.slot_data["coin_values"][str(net_item.player)]:
-                                packet = Packet(guid=self.proxy_guid, packet_type=PacketType.Check,
-                                    packet_data=[net_item.item, ItemType.Coins, index, "", "", self.slot_data["coin_values"][str(net_item.player)][str(net_item.location)]])
-                            else:
-                                print(net_item.player, "location id", print(net_item.location))
+                            amount = self.slot_data["coin_values"].get(str(net_item.player), {}).get(str(net_item.location))
+                            if amount is None:
+                                # Pre-fix seeds lack the final host mapping after balancing.
+                                # Use the minimum coin denomination and keep progression flowing.
+                                logger.warning("Missing coin mapping for player %s at %s. Granting 50 coins.",
+                                               net_item.player, net_item.location)
+                                amount = 50
+                            packet = Packet(guid=self.proxy_guid, packet_type=PacketType.Check,
+                                            packet_data=[net_item.item, ItemType.Coins, index, "", "", amount])
                         # Flag items
                         case -4:
                             pass
@@ -649,6 +654,9 @@ class SMOContext(CommonContext):
                                 self.proxy_msgs.append(packet)
                         else:
                             self.proxy_msgs.append(packet)
+
+                    self.full_inventory.append(net_item)
+                    self.player_data.item_index = index + 1
 
             case "RoomInfo":
                 self.seed_name = args["seed_name"]

@@ -254,43 +254,6 @@ def set_rules(self, options : SMOOptions) -> None:
         #          lambda state: total_moons(self, state, self.player) >= self.outfit_moon_counts[
         #              "Metal Mario Suit"] or state.has("Metal Mario Suit", self.player))
 
-    # # Completion State
-    # if options.goal == "sand":
-    #     self.multiworld.completion_condition[self.player] = lambda state: state.count("Sand Multi-Moon", self.player) >= 2
-    # if options.goal == "lake":
-    #     self.multiworld.completion_condition[self.player] = lambda state: state.has("Lake Multi-Moon", self.player)
-    # if options.goal == "metro":
-    #     self.multiworld.completion_condition[self.player] = lambda state: state.count("Metro Multi-Moon", self.player) >= 2
-    # if options.goal == "luncheon":
-    #     self.multiworld.completion_condition[self.player] = lambda state: state.count("Luncheon Multi-Moon", self.player) >= 2
-    # if options.goal == "moon":
-    #     self.multiworld.completion_condition[self.player] = lambda state: state.has("Beat the Game", self.player)
-    #     self.multiworld.get_location("Beat the Game", self.player).place_locked_item(self.create_item("Beat the Game"))
-    # if options.goal == "dark":
-    #     self.multiworld.completion_condition[self.player] = lambda state: state.has("Dark Side Multi-Moon", self.player)
-    # if options.goal == "darker":
-    #     self.multiworld.completion_condition[self.player] = lambda state: state.has("Darker Side Multi-Moon", self.player)
-
-    # Place Goal moon at location
-    if options.goal == "sand":
-        self.multiworld.get_location("Sand Kingdom - The Hole in the Desert", self.player).place_locked_item(
-            self.create_item("Sand Multi-Moon"))
-    if options.goal == "lake":
-        self.multiworld.get_location("Lake Kingdom - Broodals Over the Lake", self.player).place_locked_item(
-            self.create_item("Lake Multi-Moon"))
-    if options.goal == "metro":
-        self.multiworld.get_location("Metro Kingdom - A Traditional Festival!", self.player).place_locked_item(
-            self.create_item("Metro Multi-Moon"))
-    if options.goal == "luncheon":
-        self.multiworld.get_location("Luncheon Kingdom - Cookatiel Showdown!", self.player).place_locked_item(
-            self.create_item("Luncheon Multi-Moon"))
-    if options.goal == "dark":
-        self.multiworld.get_location("Dark Side - Arrival at Rabbit Ridge!", self.player).place_locked_item(
-            self.create_item("Dark Side Multi-Moon"))
-    if options.goal == "darker":
-        self.multiworld.get_location("Darker Side - A Long Journey's End!", self.player).place_locked_item(self.create_item("Darker Side Multi-Moon"))
-
-
     if options.capture_sanity.value:
         locations = active if active is not None else {loc.name: loc for loc in self.get_locations()}
         for name, captures in capture_location_requirements(options):
