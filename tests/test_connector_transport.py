@@ -52,6 +52,40 @@ class ConnectorGoalTest(unittest.TestCase):
 
 
 class ConnectorTransportTest(unittest.IsolatedAsyncioTestCase):
+    def test_long_text_makes_progress_and_terminates_utf8_fields(self):
+        Player = importlib.import_module("_smo_transport.Connector.Player").SMOPlayer
+        for word in ("x" * 64, "x" * 65, "x" * 66, "x" * 67, "\u96ea" * 26):
+            player = Player()
+            player.add_message("a " + word)
+            self.assertEqual("".join(player.messages), "a " + word)
+            self.assertTrue(all(len(part.encode()) <= 66 for part in player.messages))
+        labels = packets.ApInfoPacket(2, 0, 1, 2, ["x", "\u96ea" * 26, "\xe9" * 21]).serialize()
+        self.assertEqual(len(labels), 128)
+        for i in (8, 48, 88):
+            self.assertEqual(labels[i+39], 0)
+            labels[i:i+40].decode("utf8")
+        chat = packets.ChatMessagePacket(messages=["\u96ea" * 26] * 3).serialize()
+        self.assertEqual(len(chat), 225)
+        self.assertEqual(chat[74::75], bytes(3))
+
+    async def test_single_writer_handles_superseded_snapshot(self):
+        from types import SimpleNamespace
+        sent = []
+        endpoint = object()
+        ctx = SimpleNamespace(endpoint=endpoint, proxy_msgs=[item(1), item(2)], game_connected=True,
+                              player_data=SimpleNamespace(current_home_stage="Snow"))
+
+        async def drain():
+            if len(sent) == 1:
+                ctx.proxy_msgs[:] = [ctx.proxy_msgs[0], ctx.proxy_msgs[1], item(3)]
+            elif len(sent) == 3:
+                ctx.endpoint = None
+            await asyncio.sleep(0)
+
+        writer = SimpleNamespace(write=sent.append, drain=drain)
+        await asyncio.wait_for(transport.write_game_packets(ctx, endpoint, writer), 1)
+        self.assertEqual(sent, [item(i).serialize() for i in (1, 2, 3)])
+
     async def test_fragmented_header_body_and_adjacent_frame(self):
         reader = asyncio.StreamReader()
         route = slot().serialize()

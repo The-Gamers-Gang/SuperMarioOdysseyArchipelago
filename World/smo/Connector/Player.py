@@ -52,6 +52,7 @@ class SMOPlayer:
     current_home_stage : str = ""
 
     def __init__(self):
+        self.messages = []
         self.reset_moons()
 
     def reset_moons(self):
@@ -119,29 +120,21 @@ class SMOPlayer:
         Args:
             message: The message to add. Must be UTF-8 compatible.
         """
-        try:
-            message.encode()
-        except UnicodeEncodeError:
-            raise f"The message ({message}) cannot be UTF-8 encoded."
-
-        if len(message) <= self.MAX_MESSAGE_SIZE:
-            self.messages.append(message)
-        else:
-            message_parts = message.split()
-            current_message : str = message_parts.pop(0)
-            while len(message_parts) > 0:
-                if len(message_parts[0]) + len(current_message) < self.MAX_MESSAGE_SIZE:
-                    current_message += f" {message_parts.pop(0)}"
-                else:
-                    if len(current_message.replace("\t", "")) > 0:
-                        self.messages.append(current_message)
-                        current_message = "\t"
-                    if len(message_parts[0]) > self.MAX_MESSAGE_SIZE:
-                        cut_part = message_parts[0][0:self.MAX_MESSAGE_SIZE - 2] + "-"
-                        current_message += cut_part
-                        message_parts[0] = message_parts[0][self.MAX_MESSAGE_SIZE - 2:]
-
-            self.messages.append(current_message)
+        # Consume one codepoint per iteration. A single long word or URL must
+        # never prevent the AP event loop from delivering the next check.
+        line = ""
+        used = 0
+        for char in message:
+            size = len(char.encode("utf8", "replace"))
+            if char == "\n" or used + size > self.MAX_MESSAGE_SIZE:
+                self.messages.append(line)
+                line, used = "", 0
+                if char == "\n":
+                    continue
+            line += char
+            used += size
+        if line or not message:
+            self.messages.append(line)
 
     def next_messages(self) -> list[str]:
         match len(self.messages):

@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 
 #include "SocketBase.hpp"
 #include "al/async/AsyncFunctorThread.h"
@@ -76,7 +77,9 @@ class SocketClient : public SocketBase {
 
         int maxBufSize = 100;
         bool mIsFirstConnect = true;
-        bool mPacketQueueOpen = true;
+        std::atomic<bool> mPacketQueueOpen{true};
+        std::atomic<bool> reconnectRequested{false};
+        std::atomic_flag writing = ATOMIC_FLAG_INIT;
         int pollTime = 0;
 
 

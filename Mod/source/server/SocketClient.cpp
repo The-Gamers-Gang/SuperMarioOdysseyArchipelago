@@ -1,3 +1,4 @@
+#include "server/Delivery.hpp"
 #include "server/SocketClient.hpp"
 #include <cstdlib>
 #include <cstring>
@@ -117,7 +118,10 @@ nn::Result SocketClient::init(const char* ip, u16 port) {
     // handshake intact and use this value to advertise Moon victory recovery.
     initPacket.maxPlayerCount = USHRT_MAX - 1;
     initPacket.mUserID = Client::getClientId();
-    strcpy(initPacket.clientName, Client::getUsername().cstr());
+    // Preserve the v1 permit and victory handshake. Reserve the tail of the
+    // null-padded name for optional AP check acknowledgements.
+    strncpy(initPacket.clientName, Client::getUsername().cstr(), 27);
+    memcpy(initPacket.clientName + 28, "AP1", 4);
 
     if (mIsFirstConnect) {
         initPacket.conType = ConnectionTypes::INIT;
@@ -199,8 +203,6 @@ bool SocketClient::send(Packet *packet) {
 
     char* buffer = reinterpret_cast<char*>(packet);
 
-    int valread = 0;
-
     int fd = -1;
     if ((packet->mType != PLAYERINF && packet->mType != HACKCAPINF && packet->mType != HOLEPUNCH)
         || (!this->mHasRecvUdp && packet->mType != HOLEPUNCH)
@@ -217,24 +219,25 @@ bool SocketClient::send(Packet *packet) {
     }
 
 
-    if ((valread = nn::socket::Send(fd, buffer, packet->mPacketSize + sizeof(Packet), 0) > 0)) {
-        return true;
-    } else {
-        Logger::log("Failed to Fully Send Packet! Result: %d Type: %s Packet Size: %d\n", valread, packetNames[packet->mType], packet->mPacketSize);
-        this->socket_errno = nn::socket::GetLastErrno();
-        return this->tryReconnect();
-    }
-    return true;
+    const int bytes = packet->mPacketSize + sizeof(Packet);
+    if (fd == mUdpSocket) return nn::socket::Send(fd, buffer, bytes, 0) == bytes;
+
+    // Direct handshake sends and queued sends must never interleave frames.
+    while (writing.test_and_set(std::memory_order_acquire)) nn::os::YieldThread();
+    const bool ok = fd == socket_log_socket && !reconnectRequested.load()
+        && Delivery::transferAll(bytes, [&](int offset, int remaining) {
+            return nn::socket::Send(fd, buffer + offset, remaining, 0);
+        });
+    if (!ok && fd == socket_log_socket) reconnectRequested.store(true);
+    writing.clear(std::memory_order_release);
+    return ok;
 }
 
 bool SocketClient::recv() {
+    // Only the receiver opens a replacement connection.
+    if (reconnectRequested.exchange(false) || socket_log_state != SOCKET_LOG_CONNECTED)
+        return tryReconnect();
 
-    if (this->socket_log_state != SOCKET_LOG_CONNECTED) {
-        Logger::log("Unable To Receive! Socket Not Connected.\n");
-        this->socket_errno = nn::socket::GetLastErrno();
-        return this->tryReconnect();
-    }
-    
     const int fd_count = 2;
     struct pollfd pfds[fd_count] = {{0}, {0}};
 
@@ -273,101 +276,72 @@ bool SocketClient::recv() {
     case 1:
         return recvUdp();
     default:
-        return true;
+        return tryReconnect();
     }
+}
 
-
+namespace {
+bool validFrame(const Packet& header) {
+    const auto bytes = header.mPacketSize + sizeof(Packet);
+    if (header.mPacketSize < 0 || bytes > MAXPACKSIZE) return false;
+    switch (header.mType) {
+    case CLIENTINIT: return bytes == sizeof(InitPacket);
+    case PLAYERINF: return bytes == sizeof(PlayerInf);
+    case HACKCAPINF: return bytes == sizeof(HackCapInf);
+    case GAMEINF: return bytes == sizeof(GameInf);
+    case TAGINF: return bytes == sizeof(TagInf);
+    case PLAYERCON: return bytes == sizeof(PlayerConnect) || bytes == sizeof(PermitConnect);
+    case PLAYERDC: return bytes == sizeof(PlayerDC);
+    case COSTUMEINF: return bytes == sizeof(CostumeInf);
+    case CHECK: return bytes == sizeof(Check);
+    case CAPTUREINF: return bytes == sizeof(CaptureInf);
+    case CHANGESTAGE: return bytes == sizeof(ChangeStagePacket);
+    case APCHATMESSAGE: return bytes == sizeof(ArchipelagoChatMessage);
+    case SLOTDATA: return bytes >= sizeof(SlotData) && bytes <= sizeof(SlotData) + 16;
+    case UNLOCKWORLD: return bytes == sizeof(UnlockWorld);
+    case DEATHLINK: return bytes == sizeof(Deathlink);
+    case SHINECHECKS: return bytes == sizeof(ShineChecks);
+    case APINFO: return bytes == sizeof(ApInfo);
+    case SHOPREPLACE: return bytes == sizeof(ShopReplacePacket);
+    case SHINEREPLACE: return bytes == sizeof(ShineReplacePacket);
+    case SHINECOLOR: return bytes == sizeof(ShineColor);
+    case UDPINIT: return bytes == sizeof(UdpInit);
+    case HOLEPUNCH: return bytes == sizeof(HolePunch);
+    case PERMITSTATE: return bytes == sizeof(PermitState);
+    case VICTORYSTATE: return bytes == sizeof(VictoryState);
+    default: return false;
+    }
+}
 }
 
 bool SocketClient::recvTcp() {
-    int headerSize = sizeof(Packet);
-    int valread = 0;
-    s32 fd = this->socket_log_socket;
-
-    // read only the size of a header
-    while(valread < headerSize) {
-        int result = 0;
-        result = nn::socket::Recv(fd, recvBuf + valread,
-                                        headerSize - valread, this->sock_flags);
-
-        this->socket_errno = nn::socket::GetLastErrno();
-
-        if(result > 0) {
-            valread += result;
-        } else {
-            if(this->socket_errno==11){
-                return true;
-            } else {
-                Logger::log("Header Read Failed! Value: %d Total Read: %d\n", result, valread);
-                return this->tryReconnect();
+    const auto fd = socket_log_socket;
+    auto read = [&](char* data, int size) {
+        return Delivery::transferAll(size, [&](int offset, int left) -> int {
+            for (int stall = 0; stall < 5000 && !reconnectRequested.load(); ++stall) {
+                const int n = nn::socket::Recv(fd, data + offset, left, sock_flags);
+                if (n >= 0 || nn::socket::GetLastErrno() != 11) return n;
+                nn::os::SleepThread(nn::TimeSpan::FromNanoSeconds(1000000));
             }
-        }
+            return -1;
+        });
+    };
+    Packet header;
+    if (!read(reinterpret_cast<char*>(&header), sizeof(header)) || !validFrame(header))
+        return tryReconnect();
+    auto* frame = static_cast<char*>(mHeap->alloc(sizeof(header) + header.mPacketSize));
+    if (!frame) return tryReconnect();
+    memcpy(frame, &header, sizeof(header));
+    if (!read(frame + sizeof(header), header.mPacketSize)) {
+        mHeap->free(frame);
+        return tryReconnect();
     }
-
-    if(valread <= 0) { // if we error'd, close the socket
-        Logger::log("valread was zero! Disconnecting.\n");
-        this->socket_errno = nn::socket::GetLastErrno();
-        return this->tryReconnect();
+    // Backpressure the stream while the game thread is loading a scene.
+    while (mPacketQueueOpen.load() && !reconnectRequested.load()) {
+        if (mRecvQueue.push((s64)frame, sead::MessageQueue::BlockType::NonBlocking)) return true;
+        nn::os::SleepThread(nn::TimeSpan::FromNanoSeconds(1000000));
     }
-
-    Packet* header = reinterpret_cast<Packet*>(recvBuf);
-    int fullSize = header->mPacketSize + sizeof(Packet);
-
-    if (!(fullSize <= MAXPACKSIZE && fullSize > 0 && valread == sizeof(Packet))) {
-        Logger::log("Failed to acquire valid data! Packet Type: %d Full Packet Size %d valread size: %d\n", header->mType, fullSize, valread);
-        return true;
-    }
-
-    if (header->mType != PLAYERINF && header->mType != HACKCAPINF) {
-        Logger::log("Received packet (from %02X%02X):", header->mUserID.data[0],
-                    header->mUserID.data[1]);
-        Logger::disableName();
-        Logger::log(" Size: %d", header->mPacketSize);
-        Logger::log(" Type: %d", header->mType);
-        if(packetNames[header->mType])
-            Logger::log(" Type String: %s\n", packetNames[header->mType]);
-        Logger::enableName();
-    }
-
-    char* packetBuf = (char*)mHeap->alloc(fullSize);
-
-    if (!packetBuf) {
-        return true;
-    }
-
-
-    memcpy(packetBuf, recvBuf, sizeof(Packet));
-
-    while (valread < fullSize) {
-
-        int result = nn::socket::Recv(fd, packetBuf + valread,
-                                      fullSize - valread, this->sock_flags);
-
-        this->socket_errno = nn::socket::GetLastErrno();
-
-        if (result > 0) {
-            valread += result;
-        } else {
-            mHeap->free(packetBuf);
-            Logger::log("Packet Read Failed! Value: %d\nPacket Size: %d\nPacket Type: %s\n", result, header->mPacketSize, packetNames[header->mType]);
-            return this->tryReconnect();
-        }
-    }
-
-    if (!(header->mType > PacketType::UNKNOWN && header->mType < PacketType::End)) {
-        Logger::log("Failed to acquire valid packet type! Packet Type: %d Full Packet Size %d valread size: %d\n", header->mType, fullSize, valread);
-        mHeap->free(packetBuf);
-        return true;
-    }
-
-    Packet *packet = reinterpret_cast<Packet*>(packetBuf);
-
-    if (!mRecvQueue.isFull() && mPacketQueueOpen) {
-        mRecvQueue.push((s64)packet, sead::MessageQueue::BlockType::NonBlocking);
-    } else {
-        mHeap->free(packetBuf);
-    }
-
+    mHeap->free(frame);
     return true;
 }
 
@@ -437,6 +411,7 @@ void SocketClient::printPacket(Packet *packet) {
 }
 
 bool SocketClient::tryReconnect() {
+    reconnectRequested.store(false);
 
     Logger::log("Attempting to Reconnect.\n");
 
@@ -558,6 +533,7 @@ bool SocketClient::trySendQueue() {
 
     Packet* curPacket = (Packet*)mSendQueue.pop(sead::MessageQueue::BlockType::Blocking);
 
+    if (!curPacket) return false;
     bool successful = send(curPacket);
 
     mHeap->free(curPacket);

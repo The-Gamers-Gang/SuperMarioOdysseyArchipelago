@@ -4,6 +4,12 @@ from ctypes import c_short as short, c_ushort as ushort, c_byte as sbyte, c_ubyt
 from math import trunc
 from typing import Any
 
+def text_field(value: str, size: int) -> bytes:
+    """A fixed UTF-8 field, always terminated and never ending mid-character."""
+    raw = value.replace("\0", " ").encode("utf8", "replace")[:size - 1]
+    return raw.decode("utf8", "ignore").encode("utf8").ljust(size, b"\0")
+
+
 class PacketType(Enum):
     Unknown : short = 0
     Init : short = 1
@@ -156,16 +162,9 @@ class ChatMessagePacket:
 
     def serialize(self) -> bytearray:
         data : bytearray = bytearray()
-        size : int = 0
-        for index in range(len(self.messages)):
-            for char in self.messages[index]:
-                if size < self.MESSAGE_SIZE:
-                    data += char.encode()
-                else:
-                    raise "Message too long exception"
-
-            while len(data) < self.MESSAGE_SIZE * (index + 1):
-                data += b"\x00"
+        for index in range(3):
+            value = self.messages[index] if index < len(self.messages) else ""
+            data += text_field(value, self.MESSAGE_SIZE)
         if len(data) != self.SIZE:
             raise f"ChatMessagePacket failed to serialize. bytearray is incorrect size {self.SIZE}."
         return data
@@ -419,15 +418,7 @@ class ApInfoPacket:
         # print(self.info)
 
         for i in range(3):
-            if i < len(self.info):
-                if len(self.info[i]) > 40:
-                    data += self.info[i][:40].encode()
-                else:
-                    data += self.info[i].encode()
-
-            while len(data) < 8 + self.INFO_SIZE * (i + 1):
-                data += b"\x00"
-
+            data += text_field(self.info[i] if i < len(self.info) else "", self.INFO_SIZE)
         if len(data) != self.SIZE:
             raise f"ApInfoPacket failed to serialize. bytearray is incorrect size {self.SIZE}."
         return data
@@ -502,7 +493,7 @@ class ShineReplace:
         data : bytearray = bytearray()
 
         for i in range(100):
-            if i < len(self.info):
+            if str(i) in self.info:
                 data += self.info[str(i)][0].to_bytes(1,"little", signed=True)
                 data += self.info[str(i)][1].to_bytes(1,"little", signed=False)
 
@@ -581,6 +572,7 @@ class ConnectPacket:
     def __init__(self, packet_bytes : bytearray = None , connection_type : ConnectionType = ConnectionType.Connect):
         self.supports_permits = False
         self.supports_victory = False
+        self.supports_delivery = False
         if packet_bytes:
             self.deserialize(packet_bytes)
         else:
@@ -600,6 +592,7 @@ class ConnectPacket:
         # Native PlayerConnect sends a four-byte type, u16 player limit, and 32-byte name.
         self.supports_permits = data[38:] == bytes((PERMIT_PROTOCOL,))
         self.supports_victory = self.supports_permits and int.from_bytes(data[4:6], "little") == 0xfffe
+        self.supports_delivery = self.supports_victory and data[34:38] == b"AP1\0"
 
 class DisconnectPacket:
     # Empty Packet just to signal disconnect
