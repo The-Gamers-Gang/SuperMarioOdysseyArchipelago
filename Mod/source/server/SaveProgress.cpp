@@ -17,6 +17,7 @@ struct FileProgress {
     std::uint64_t room = 0;
     std::uint64_t pendingVictory = 0;
     Delivery::Journal delivery;
+    unsigned revision = 0;
 };
 
 std::array<FileProgress, 5> saves;
@@ -56,8 +57,10 @@ void scenarioKey(char (&key)[18], int world) {
 void reset(const GameDataFile* file) {
     const SaveLock lock;
     if (auto* save = progressFor(file)) {
+        const auto revision = save->revision + 1;
         *save = {};
         save->owner = file;
+        save->revision = revision;
     }
 }
 
@@ -99,8 +102,10 @@ void load(const GameDataFile* file, const al::ByamlIter& data) {
         data.tryGetUInt64ByKey(&loaded.delivery.words[i], key);
     }
     const SaveLock lock;
-    if (auto* save = progressFor(file))
+    if (auto* save = progressFor(file)) {
+        loaded.revision = save->revision + 1;
         *save = loaded;
+    }
 }
 
 void write(const GameDataFile* file, al::ByamlWriter& data) {
@@ -136,6 +141,12 @@ bool setRoom(const GameDataFile* file, std::uint64_t room) {
         return false;
     save->room = room;
     return true;
+}
+
+unsigned revision(const GameDataFile* file) {
+    const SaveLock lock;
+    const auto* save = progressFor(file);
+    return save ? save->revision : 0;
 }
 
 std::uint64_t roomFor(const GameDataFile* file) {

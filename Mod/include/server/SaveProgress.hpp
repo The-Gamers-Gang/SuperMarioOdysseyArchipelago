@@ -17,6 +17,7 @@ void write(const GameDataFile* file, al::ByamlWriter& data);
 
 // Retain the room association when the connector is unavailable.
 bool setRoom(const GameDataFile* file, std::uint64_t room);
+unsigned revision(const GameDataFile* file);
 std::uint64_t roomFor(const GameDataFile* file);
 Delivery::Journal journal(const GameDataFile* file);
 bool setPending(const GameDataFile* file, int id, int type, bool pending);

@@ -362,6 +362,10 @@ void Client::pumpGamePackets() {
         auto* curPacket = mSocket->tryGetPacket(sead::MessageQueue::BlockType::NonBlocking);
         if (!curPacket) break;
         if (wrongRoom && curPacket->mType != VICTORYSTATE && curPacket->mType != CLIENTINIT) {
+            if (curPacket->mType == CHECK && static_cast<Check*>(curPacket)->index == -4) {
+                reliableChecks = true;
+                postCheck(0, -1, -5);
+            }
             mHeap->free(curPacket);
             continue;
         }
@@ -1315,9 +1319,11 @@ void Client::setCheckIndex(int index)
 
 void Client::refreshDelivery() {
     auto* file = mHolder.mData->mGameDataFile;
-    const bool changed = deliveryFile && deliveryFile != file;
+    const auto revision = SaveProgress::revision(file);
+    const bool changed = deliveryFile && (deliveryFile != file || deliveryRevision != revision);
     if (changed) resetProgress();
-    if (deliveryFile != file) {
+    if (!deliveryFile || changed) {
+        deliveryRevision = revision;
         announceStage = true;
         deliveryFile = file;
         checkIndex = SaveProgress::journal(file).cursor;

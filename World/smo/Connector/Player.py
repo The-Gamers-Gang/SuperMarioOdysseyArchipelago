@@ -52,7 +52,9 @@ class SMOPlayer:
     current_home_stage : str = ""
 
     def __init__(self):
+        self.reward_version = 2
         self.messages = []
+        self.world_scenarios = dict(type(self).world_scenarios)
         self.reset_moons()
 
     def reset_moons(self):

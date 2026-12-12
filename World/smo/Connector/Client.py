@@ -118,7 +118,6 @@ class SMOContext(CommonContext):
         self.next_retry = 0.0
         self.victory_room = 0
         self.last_permit_mask = None
-        self.awaiting_info : bool = False
         self.full_inventory: List[Any] = []
         self.server_msgs: List[Any] = []
         self.server_comm_task = None
@@ -195,6 +194,10 @@ class SMOContext(CommonContext):
     def refresh_game(self):
         if not self.logged_in or not self.game_connected:
             return
+        if self.slot_data.get(PERMIT_KEY) and not self.game_supports_permits:
+            logger.error("This room requires a Kingdom Permits compatible Odyssey mod.")
+            self.game_connected = False
+            return
         self.proxy_msgs[:] = [p for p in self.proxy_msgs if p.header.packet_type == PacketType.Init]
         self.forward_victory_state()
         # The room binding must reach the native reader before any grants.
@@ -237,6 +240,9 @@ class SMOContext(CommonContext):
         if self.game_supports_delivery:
             if (check.obj_id.rstrip("\x00") != "AP1"
                     or check.stage.rstrip("\x00") != f"{self.victory_room:016x}"):
+                return
+            if check.index == -5:
+                logger.error("Odyssey save belongs to another AP slot. Load the matching save to resume.")
                 return
             if check.index == -4:
                 self.refresh_game()
@@ -751,7 +757,7 @@ async def handle_proxy(reader : asyncio.StreamReader, writer : asyncio.StreamWri
                         ctx.proxy_guid = packet.header.guid
                     init_packet = Packet(guid=ctx.proxy_guid, packet_type=PacketType.Init)
                     # Insert init packet at 0 in queue so other packets added before aren't dropped.
-                    ctx.proxy_msgs.insert(0, init_packet)
+                    ctx.proxy_msgs[:] = [init_packet]
                     # Only log initial connection
                     logger.info("SMO Connected")
                     if ctx.awaiting_connection:

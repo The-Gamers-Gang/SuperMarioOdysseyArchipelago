@@ -303,6 +303,7 @@ class Client {
         bool wrongRoom = false;
         const GameDataFile* deliveryFile = nullptr;
         int retryOffset = 0;
+        unsigned deliveryRevision = 0;
         void pumpGamePackets();
         void refreshDelivery();
         void postCheck(int id, int type, int index = -1);
