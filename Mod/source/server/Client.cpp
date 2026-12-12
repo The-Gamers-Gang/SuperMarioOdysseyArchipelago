@@ -1,3 +1,4 @@
+#include "server/PlayerUpdate.hpp"
 #include "server/Client.hpp"
 #include "server/SaveProgress.hpp"
 #include "al/layout/SimpleLayoutAppearWaitEnd.h"
@@ -513,7 +514,7 @@ void Client::sendPlayerInfPacket(const PlayerActorBase *playerBase, bool isYukim
 
         const char *hackName = player->mHackKeeper->getCurrentHackName();
 
-        if (hackName != nullptr) {
+        if (hackName && player->mHackKeeper->currentHackActor) {
 
             sInstance->isClientCaptured = true;
 
@@ -701,9 +702,7 @@ void Client::sendTagInfPacket() {
     packet->seconds = curInfo->mHidingTime.mSeconds;
     packet->updateType = static_cast<TagUpdateType>(TagUpdateType::STATE | TagUpdateType::TIME);
 
-    sInstance->mSocket->queuePacket(packet);
-
-    sInstance->lastTagInfPacket = *packet;
+    PlayerUpdate::enqueueSnapshot(packet, sInstance->lastTagInfPacket, sInstance->mSocket);
 }
 
 /**
@@ -743,21 +742,16 @@ void Client::sendCaptureInfPacket(const PlayerActorHakoniwa* player) {
 
     sead::ScopedCurrentHeapSetter setter(sInstance->mHeap);
     
-    if (sInstance->isClientCaptured && !sInstance->isSentCaptureInf) {
-        CaptureInf *packet = new CaptureInf();
-        packet->mUserID = sInstance->mUserID;
-        strcpy(packet->hackName, tryConvertName(player->mHackKeeper->getCurrentHackName()));
-        sInstance->mSocket->queuePacket(packet);
-        sInstance->lastCaptureInfPacket = *packet;
-        sInstance->isSentCaptureInf = true;
-    } else if (!sInstance->isClientCaptured && sInstance->isSentCaptureInf) {
-        CaptureInf *packet = new CaptureInf();
-        packet->mUserID = sInstance->mUserID;
-        strcpy(packet->hackName, "");
-        sInstance->mSocket->queuePacket(packet);
-        sInstance->lastCaptureInfPacket = *packet;
-        sInstance->isSentCaptureInf = false;
-    }
+    const bool captured = sInstance->isClientCaptured;
+    if (captured == sInstance->isSentCaptureInf) return;
+    const char* name = captured ? player->mHackKeeper->getCurrentHackName() : "";
+    if (!name) return;
+    auto* packet = new CaptureInf();
+    packet->mUserID = sInstance->mUserID;
+    memset(packet->hackName, 0, sizeof(packet->hackName));
+    strncpy(packet->hackName, tryConvertName(name), sizeof(packet->hackName) - 1);
+    if (PlayerUpdate::enqueueSnapshot(packet, sInstance->lastCaptureInfPacket, sInstance->mSocket))
+        sInstance->isSentCaptureInf = captured;
 }
 
 /**
@@ -812,7 +806,6 @@ void Client::receiveDeath(Deathlink* packet)
     }
 
     sInstance->apDeath = true;
-    sInstance->dying = true;
 
 }
 
@@ -1280,6 +1273,22 @@ bool Client::sendCorrectScenario(GameDataFile* file, const ChangeStageInfo* stag
     ChangeStageInfo info(accessor.mData, stageInfo->changeStageId.cstr(), stage,
                          false, SaveProgress::scenario(file, world), static_cast<ChangeStageInfo::SubScenarioType>(0));
     return GameDataFunction::tryChangeNextStage(accessor, &info);
+}
+
+void Client::resetProgress() {
+    if (!sInstance) return;
+    sInstance->collectedShines.fill(0);
+    sInstance->collectedOutfits.fill(0);
+    sInstance->collectedStickers.fill(0);
+    sInstance->collectedSouvenirs.fill(0);
+    sInstance->collectedCaptures.fill(0);
+    sInstance->checkedCaptures.fill(0);
+    sInstance->curCollectedShines.fill(-1);
+    sInstance->collectedShineCount = 0;
+    sInstance->recentShine = nullptr;
+    sInstance->checkIndex = -1;
+    sInstance->dying = false;
+    sInstance->apDeath = false;
 }
 
 void Client::setCheckIndex(int index)
@@ -2976,82 +2985,56 @@ const char16_t* Client::getShopReplacementText(const char* fileName, const char*
         return u"";
     }
 
-    sead::WFixedSafeString<200> message;
-    message = message.cEmptyString;
-    bool isExplain = false;
+    if (!key || !fileName || strlen(key) >= 40) return u"";
     sead::FixedSafeString<40> convert;
-    convert = "";
-    convert.append(key);
-    if (convert.calcLength() != convert.removeSuffix("_Explain")) {
-        isExplain = true;
+    convert = key;
+    const auto length = convert.calcLength();
+    convert.removeSuffix("_Explain");
+    const bool isExplain = convert.calcLength() != length;
+    const shopReplaceText* entry = nullptr;
+    int offset = 0;
+    int index = 0;
+    if (!strcmp(fileName, "ItemCap")) {
+        index = getIndexCostumeList(convert.cstr()) - 1;
+        entry = PlayerUpdate::lookup(sInstance->shopCapTextReplacements, index);
+    } else if (!strcmp(fileName, "ItemCloth")) {
+        offset = 44;
+        index = getIndexCostumeList(convert.cstr()) - 1;
+        entry = PlayerUpdate::lookup(sInstance->shopClothTextReplacements, index);
+    } else if (!strcmp(fileName, "ItemSticker")) {
+        offset = 88;
+        index = getIndexStickerList(convert.cstr());
+        entry = PlayerUpdate::lookup(sInstance->shopStickerTextReplacements, index);
+    } else if (!strcmp(fileName, "ItemGift")) {
+        offset = 105;
+        index = getIndexSouvenirList(convert.cstr());
+        entry = PlayerUpdate::lookup(sInstance->shopGiftTextReplacements, index);
+    } else if (!strcmp(fileName, "ItemMoon")) {
+        offset = 131;
+        index = getIndexMoonItemList(convert.cstr());
+        entry = PlayerUpdate::lookup(sInstance->shopMoonTextReplacements, index);
     }
-    shopReplaceText curItem = {255,255,255,255};
-
-    if (strcmp("ItemCap", fileName) == 0)
-    {
-        curItem = sInstance->shopCapTextReplacements[getIndexCostumeList(convert.cstr()) - 1];
-    }
-    else if (strcmp("ItemCloth", fileName) == 0) 
-    {
-        curItem = sInstance->shopClothTextReplacements[getIndexCostumeList(convert.cstr()) - 1];
-    }
-    else if (strcmp("ItemSticker", fileName) == 0) 
-    {
-        curItem = sInstance->shopStickerTextReplacements[getIndexStickerList(convert.cstr())];
-    }
-    else if (strcmp("ItemGift", fileName) == 0) 
-    {
-        curItem = sInstance->shopGiftTextReplacements[getIndexSouvenirList(convert.cstr())];
-    }
-    else if (strcmp("ItemMoon", fileName) == 0) 
-    {
-        // Find out key for each kingdom as still is unknown
-        curItem = sInstance->shopMoonTextReplacements[getIndexMoonItemList(convert.cstr())];
-    } else {
-        // Not included items like Life Up Hearts
+    if (!entry || !PlayerUpdate::lookup(sInstance->apSlotNames, entry->slotIndex)
+        || !PlayerUpdate::lookup(sInstance->apGameNames, entry->gameIndex)
+        || !PlayerUpdate::lookup(sInstance->apItemNames, entry->apItemNameIndex))
         return u"";
-    }
-
-    if (curItem.gameIndex == 254)
-    {
-        //setMessage(1, "No Item Data Received.");
-    }
-
-    if (isExplain)
-    {
-        message.append(u"Comes from the world of ");
-        //if (sInstance->apGameNames[curItem.gameIndex].isEmpty()) {
-            message.append(sInstance->apGameNames[curItem.gameIndex].cstr());
-        //} else {
-            //message.append(u"Missing Game");
-       // }
-
-        message.append(u".\nSeems to belong to ");
-        //if (sInstance->apSlotNames[curItem.slotIndex].isEmpty()) {
-            message.append(sInstance->apSlotNames[curItem.slotIndex].cstr());
-        //} else {
-            //message.append(u"Missing Slot Name");
-        //}
-        message.append(u".\n");
-        if (curItem.itemClassification == 0) {
-            message.append(u"It looks like junk, but may as well ask...");
-        } else if (curItem.itemClassification == 0b0010) {
-            message.append(u"It looks useful.");
-           
-        } else if (curItem.itemClassification == 254) {
-            message.append(u"Error or Not in the Item Pool.");
-        }
-        else {
-            message.append(u"It looks really important!");
-        }
-    } else {
-        //if (sInstance->apSlotNames[curItem.slotIndex].isEmpty()) {
-            message.append(sInstance->apItemNames[curItem.apItemNameIndex].cstr());
-        //} else {
-            //message.append(u"Missing Item Name");
-        //}
-    }
-
+    const auto& curItem = *entry;
+    if (!isExplain) return sInstance->apItemNames[curItem.apItemNameIndex].cstr();
+    if (sInstance->apSlotNames[curItem.slotIndex].isEmpty()
+        || sInstance->apGameNames[curItem.gameIndex].isEmpty()) return u"";
+    auto& message = sInstance->shopExplanations[offset + index];
+    message = message.cEmptyString;
+    message.append(u"Comes from the world of ");
+    message.append(sInstance->apGameNames[curItem.gameIndex].cstr());
+    message.append(u".\nSeems to belong to ");
+    message.append(sInstance->apSlotNames[curItem.slotIndex].cstr());
+    message.append(u".\n");
+    if (curItem.itemClassification == 0)
+        message.append(u"It looks like junk, but may as well ask...");
+    else if (curItem.itemClassification == 2)
+        message.append(u"It looks useful.");
+    else
+        message.append(u"It looks really important!");
     return message.cstr();
 }
 

@@ -187,6 +187,7 @@ class Client {
         static void addCaptureCheck(const char* capture);
         static bool hasCaptureCheck(const char* capture);
 
+        static void resetProgress();
         static void setCheckIndex(int index);
         static int getCheckIndex() { return sInstance ? sInstance->checkIndex : 0; };
 
@@ -223,7 +224,7 @@ class Client {
         static void setDying(bool value);
         static void setApDeath(bool value);
         static bool isDying() { return sInstance ? sInstance->dying : false; }
-        static bool isApDeath() { return sInstance ? sInstance->apDeath : false; }
+        static bool isApDeath() { return sInstance && sInstance->apDeath.load(); }
 
         static void startShineCount();
         static void startShineChipCount();
@@ -319,7 +320,7 @@ class Client {
         bool regionals = false;
         bool captures = false;
         bool dying = false;
-        bool apDeath = false;
+        std::atomic<bool> apDeath{false};
         int checkIndex = -1;
         std::atomic<std::uint64_t> victoryRoomState{0};
         unsigned victoryRetryFrames = 0;
@@ -349,6 +350,8 @@ class Client {
         sead::SafeArray<s8, 1170> shineColors;
 
 
+        // One stable explanation per shop entry. Names already live in apItemNames.
+        sead::SafeArray<sead::WFixedSafeString<200>, 144> shopExplanations;
         // Shop Text Replacement Handling
         sead::SafeArray<shopReplaceText, 44> shopCapTextReplacements;
         sead::SafeArray<shopReplaceText, 44> shopClothTextReplacements;
