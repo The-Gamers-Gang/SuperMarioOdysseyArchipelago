@@ -183,7 +183,7 @@ class SMOWorld(World):
     lake_painting = False
     legacy_shop_locations = False
     # Unversioned slots predate the split between the Cap intro and its revisit.
-    reachability_version = 2
+    reachability_version = 3
 
     # Change regionals to be dependent on the option
     def fill_slot_data(self) -> Mapping[str, Any]:
@@ -248,22 +248,43 @@ class SMOWorld(World):
                 item.code = None
                 location.place_locked_item(item)
 
+    @staticmethod
+    def validate_generation_options(options):
+        """Validate resolved settings without rolling a route or mutating inventory."""
+        permits = options.kingdom_permits.value
+        count = options.kingdoms_before_bowser.value
+        inventory = options.start_inventory.value
+        starting_permits = {PERMIT_WORLDS[item_id] for name, item_id in PERMIT_IDS.items()
+                            if inventory.get(name)}
+        if permits and not count:
+            raise ValueError("Kingdom Permits requires Kingdoms Before Bowser to be at least 1.")
+        if starting_permits and not permits:
+            raise ValueError("Starting kingdom permits require Kingdom Permits to be enabled.")
+        if count:
+            if options.goal.value != options.goal.option_moon:
+                raise ValueError("Kingdoms Before Bowser currently requires the Moon goal.")
+            if options.counts.value:
+                raise ValueError("Short routes require default moon quotas.")
+        if len(starting_permits) > count:
+            raise ValueError("Starting permits exceed the number of selected kingdoms.")
+        for name, amount in inventory.items():
+            if amount < 0:
+                raise ValueError(f"start_inventory cannot request a negative count for {name}.")
+            if not amount:
+                continue
+            if name in capture_items and not options.capture_sanity.value:
+                raise ValueError(f"Starting {name} requires Capture Sanity to be enabled.")
+            if amount > 1 and (name in PERMIT_IDS or name in capture_items):
+                raise ValueError(f"start_inventory supports one {name}, got {amount}")
+        return starting_permits
+
     def generate_early(self):
         if getattr(self.multiworld, "generation_is_fake", False):
             return
+        starting_permits = self.validate_generation_options(self.options)
         self.kingdom_permits = bool(self.options.kingdom_permits.value)
         inventory = self.options.start_inventory.value
-        starting_permits = {PERMIT_WORLDS[item_id] for name, item_id in PERMIT_IDS.items()
-                            if inventory.get(name)}
-        if self.kingdom_permits and not self.options.kingdoms_before_bowser.value:
-            raise ValueError("Kingdom Permits requires Kingdoms Before Bowser to be at least 1.")
-        if starting_permits and not self.kingdom_permits:
-            raise ValueError("Starting kingdom permits require Kingdom Permits to be enabled.")
         if self.options.kingdoms_before_bowser.value:
-            if self.options.goal.value != self.options.goal.option_moon:
-                raise ValueError("Kingdoms Before Bowser currently requires the Moon goal.")
-            if self.options.counts.value:
-                raise ValueError("Short routes require default moon quotas.")
             self.short_route = roll_short_route(self.random, self.options.kingdoms_before_bowser.value,
                                                 starting_permits)
         if self.kingdom_permits:
@@ -519,8 +540,6 @@ class SMOWorld(World):
         # Remove start_inventory items from pool
         for start_item, count in self.options.start_inventory.value.items():
             if start_item in PERMIT_IDS or (self.options.capture_sanity.value and start_item in capture_items):
-                if count > 1:
-                    raise ValueError(f"start_inventory supports one {start_item}, got {count}")
                 continue
             available = pool.count(start_item)
             if count > available:
@@ -824,7 +843,7 @@ class SMOWorld(World):
         # Parse moon count requirements for each kingdom
         relevant_data["MoonCounts"] = slot_data["counts"]
         version = slot_data.get("reachability_version", 1)
-        if type(version) is not int or version not in (1, 2):
+        if type(version) is not int or version not in (1, 2, 3):
             raise ValueError(f"Unsupported Odyssey reachability version: {version!r}")
         relevant_data["reachability_version"] = version
         relevant_data["EarlyKingdomOrder"] = validate_order(slot_data.get(SLOT_KEY, ()))

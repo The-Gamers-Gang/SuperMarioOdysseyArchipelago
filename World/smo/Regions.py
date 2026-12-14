@@ -3,7 +3,8 @@ from .KingdomOrder import EARLY_KINGDOMS, SHORT_KINGDOMS, PERMIT_NAMES, permit_b
 from BaseClasses import Region
 from . import world_list
 from .Options import SMOOptions
-from .Rules import postgame_outfits, CaptureRule, LUNCHEON_VOLCANO_ACCESS, MOON_WEDDING_ACCESS
+from .Rules import (postgame_outfits, include_doctor_check, DOCTOR_CHECK, CaptureRule,
+                    LUNCHEON_VOLCANO_ACCESS, MOON_WEDDING_ACCESS)
 from .Locations import SMOLocation, LAKE_PAINTING_CHECK, TOURIST_STOPS, loc_Cap, loc_Cascade, loc_Cascade_Revisit, \
     loc_Sand, loc_Lake, loc_Wooded, loc_Cloud, loc_Lost, loc_Lost_Revisit, loc_Metro, \
     loc_Snow, loc_Seaside, loc_Luncheon, loc_Ruined, loc_Bowser, loc_Moon, \
@@ -266,7 +267,10 @@ def create_regions(self, world, player):
     # Post Game
     regPostGame = Region("Post Game", player, world, "Post Game Moons")
     if self.options.goal > self.options.goal.option_moon:
-        create_locs(regPostGame, *post_game_locations_table.keys(), locs_table= post_game_locations_table)
+        postgame = list(post_game_locations_table)
+        if not include_doctor_check(self):
+            postgame.remove(DOCTOR_CHECK)
+        create_locs(regPostGame, *postgame, locs_table=post_game_locations_table)
     world.regions.append(regPostGame)
 
     # Dark Side
