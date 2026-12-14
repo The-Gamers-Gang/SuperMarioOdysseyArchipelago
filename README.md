@@ -77,8 +77,11 @@ is outside their modeled route. Regular routes follow the conversations from
 Sand through Metro, Cascade and Luncheon, then the postgame stops when enabled.
 The Invisibility Hat ID stays reserved because its unlock follows the last goal.
 
-New slots store `reachability_version: 2`. Tracker rebuilds of unversioned
-slots keep the prior checks and rules. Changing APWorlds cannot relocate
+New slots store `reachability_version: 3`. With Capture Sanity, the three
+nighttime city moons in Metro need Spark Pylon. The boss also needs Sherm.
+Dark Side seeds omit Doctor in the House if the shop pool lacks either
+Doctor item. Unversioned and version 2 slots keep their original checks
+and rules when rebuilt by a tracker. Changing APWorlds cannot relocate
 rewards in an existing seed. No new YAML setting is required.
 
 The APWorld filters actual locations before item creation and fill. It

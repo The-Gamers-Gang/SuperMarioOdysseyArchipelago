@@ -39,6 +39,17 @@ def postgame_outfits(world):
             yield name, threshold
 
 
+DOCTOR_CHECK = "Moon Kingdom - Doctor in the House"
+DOCTOR_SET = ("Doctor Headwear", "Doctor Outfit")
+
+
+def include_doctor_check(world):
+    # Low randomized Dark Side quotas can omit one or both shop slots.
+    # Earlier rooms may already have a reward here, so retain their layout.
+    available = {name for name, _ in postgame_outfits(world)}
+    return world.reachability_version < 3 or available.issuperset(DOCTOR_SET)
+
+
 def set_rules(self, options : SMOOptions) -> None:
     """ Sets the placement rules for Super Mario Odyssey.
         Args:
@@ -151,8 +162,8 @@ def set_rules(self, options : SMOOptions) -> None:
                  lambda state: state.has("Cowboy Hat", self.player) and state.has("Cowboy Outfit", self.player))
         set_location_rule("Luncheon Kingdom - Mechanic: Repairs Complete!",
                  lambda state: state.has("Mechanic Cap", self.player) and state.has("Mechanic Outfit", self.player))
-        set_location_rule("Moon Kingdom - Doctor in the House",
-                 lambda state: state.has("Doctor Headwear", self.player) and state.has("Doctor Outfit", self.player))
+        if include_doctor_check(self):
+            set_location_rule(DOCTOR_CHECK, lambda state: state.has_all(DOCTOR_SET, self.player))
         set_location_rule("Mushroom Kingdom - Totally Classic",
                  lambda state: (state.has("Mario 64 Cap", self.player) and state.has("Mario 64 Suit", self.player)) or (
                              state.has("Metal Mario Cap", self.player) and state.has("Metal Mario Suit", self.player)))
@@ -227,7 +238,7 @@ def set_rules(self, options : SMOOptions) -> None:
                 add_rule(locations[name], CaptureRule(self.player, *captures))
 
 
-def capture_location_requirements(options: SMOOptions, reachability_version: int = 2):
+def capture_location_requirements(options: SMOOptions, reachability_version: int = 3):
     if not options.capture_sanity.value:
         return
 
@@ -248,6 +259,13 @@ def capture_location_requirements(options: SMOOptions, reachability_version: int
         yield "Wooded Kingdom - Defend the Secret Flower Field!", ("Uproot", "Sherm")
 
     if options.goal > options.goal.option_lake:
+
+        # Short routes land directly at Night Metro. The city is across the
+        # arrival wire, while only the boss also needs Sherm.
+        if reachability_version >= 3:
+            yield "Metro Kingdom - Swaying in the Breeze", ("Spark Pylon",)
+            yield "Metro Kingdom - Girder Sandwich", ("Spark Pylon",)
+            yield "Metro Kingdom - City Hall Lost & Found", ("Spark Pylon",)
 
         # Metro Story
         yield "Metro Kingdom - New Donk City's Pest Problem", ("Spark Pylon", "Sherm")

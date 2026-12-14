@@ -51,7 +51,7 @@ def short(n, permits=True, **options):
 
 def check_opening():
     slot = roll([short(4, shop_sanity="all")], 3).worlds[1].fill_slot_data()
-    assert slot["reachability_version"] == 2
+    assert slot["reachability_version"] == 3
     for first, keys in [(7, ["Spark Pylon", "Sherm"]), (1, ["T-Rex", "Broode's Chain Chomp"])]:
         for permits in (True, False):
             slot.update(short_kingdom_route=[first, 10], kingdom_permits=permits)
@@ -71,7 +71,7 @@ def check_opening():
             assert not set(TOURIST_STOPS).intersection(l.name for l in mw.get_locations())
 
     slot.update(short_kingdom_route=[7, 10], kingdom_permits=True)
-    for bad in (True, 3, "2"):
+    for bad in (True, 4, "3"):
         try:
             restore(dict(slot, reachability_version=bad))
         except ValueError as error:
@@ -117,6 +117,73 @@ def check_doors_and_tourists():
     assert all(can(local, s, uid) for uid in (406, 121, 122))
 
 
+def check_night_metro():
+    # On the old graph this seed put Spark Pylon at Swaying in the Breeze.
+    for permits in (True, False):
+        mw = roll([short(1, permits)], 2)
+        slot = mw.worlds[1].fill_slot_data()
+        assert slot["short_kingdom_route"] == [7]
+        assert mw.can_beat_game()
+        start = ["Frog"] + ([PERMIT_NAMES[7]] if permits else [])
+        assert any(l.can_reach(CollectionState(mw)) for l in mw.find_item_locations("Spark Pylon", 1))
+        for graph in (mw, restore(slot)):
+            for uid in (39, 54, 100):
+                assert not can(graph, inventory(graph, *start, "Sherm"), uid)
+                assert can(graph, inventory(graph, *start, "Spark Pylon"), uid)
+            assert not can(graph, inventory(graph, *start, "Spark Pylon"), 37)
+            assert can(graph, inventory(graph, *start, "Spark Pylon", "Sherm"), 37)
+        for overrides in (dict(reachability_version=2), dict(capture_sanity=0)):
+            other = restore(dict(slot, **overrides))
+            assert all(can(other, inventory(other, *start), uid) for uid in (39, 54, 100))
+
+
+def check_postgame_outfit():
+    config = dict(goal="dark", counts="moderate", extra_moons="none", story="single_moons",
+                  shop_sanity="shuffle", accessibility="full", progression_balancing=60)
+    mw = roll([config], 5118)
+    slot = mw.worlds[1].fill_slot_data()
+    assert slot["counts"]["dark"] == 208
+    assert 1164 not in {l.address for l in mw.get_locations()}
+    s = CollectionState(mw)
+    s.sweep_for_advancements()
+    assert all(l.can_reach(s) for l in mw.get_locations())
+    for quota in (208, 220, 221, 240, 241, 250):
+        for shop in (0, 1, 2, 3, 4):
+            saved = dict(slot, counts=dict(slot["counts"], dark=quota), shop_sanity=shop)
+            graph = restore(saved)
+            names = {l.name for l in graph.get_locations()}
+            assert ("Doctor Headwear" in names) == (quota > 220)
+            assert ("Doctor Outfit" in names) == (quota > 240)
+            assert ("Moon Kingdom - Doctor in the House" in names) == (quota > 240)
+    for version in (1, 2):
+        legacy = restore(dict(slot, reachability_version=version))
+        assert 1164 in {l.address for l in legacy.get_locations()}
+    normal = roll([dict(goal="dark", shop_sanity="all")], 5118)
+    assert can(normal, full_except(normal), 1164)
+    for part in ("Doctor Headwear", "Doctor Outfit"):
+        assert not can(normal, full_except(normal, part), 1164)
+
+
+def check_inventory():
+    for overrides, expected in [
+        (dict(kingdom_permits=False, start_inventory={PERMIT_NAMES[7]: 1}), "require Kingdom Permits"),
+        (dict(start_inventory={PERMIT_NAMES[7]: 1, PERMIT_NAMES[2]: 1}), "Starting permits exceed"),
+        (dict(start_inventory={PERMIT_NAMES[7]: 2}), "supports one"),
+        (dict(start_inventory={"Frog": 2}), "supports one"),
+        (dict(start_inventory={"Sherm": -1}), "negative count"),
+        (dict(capture_sanity=False, start_inventory={"Frog": 1}), "requires Capture Sanity"),
+    ]:
+        try:
+            roll([dict(short(1), **overrides)])
+        except ValueError as error:
+            assert expected in str(error), error
+        else:
+            raise AssertionError(overrides)
+    valid = roll([short(1, start_inventory={PERMIT_NAMES[7]: 1, "Spark Pylon": 1})])
+    assert valid.can_beat_game()
+    assert not list(valid.find_item_locations("Spark Pylon", 1))
+
+
 def check_fill():
     for seed in (1, 3, 4, 10, 20, 27, 85):
         for configs in ([short(4)], [short(4), short(6)]):
@@ -140,5 +207,8 @@ def check_fill():
 if __name__ == "__main__":
     check_opening()
     check_doors_and_tourists()
+    check_night_metro()
+    check_postgame_outfit()
+    check_inventory()
     check_fill()
-    print("Verified intro vs return, legacy slots, goals, tourist stops and short-route fills.")
+    print("Verified Cap, Metro, outfit gates, starting items, legacy slots, goals, tourists and fills.")
