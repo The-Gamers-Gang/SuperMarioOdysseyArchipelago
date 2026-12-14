@@ -1,10 +1,10 @@
 # Fast Story (Odyssey 1.0.0)
 
 The optional build auto-skips eligible cinematics and in-stage demos through
-Odyssey's own cutscene skip states, and auto-advances ordinary NPC dialogue
-and shop greetings. It does not synthesize general controller input. Player
-choices, purchases, receipts, rewards, travel destination selection, and
-scenes without a native skip path remain under game/player control.
+Odyssey's own cutscene skip states. It auto-advances NPC dialogue aboard the
+Odyssey during flights between kingdoms. NPC dialogue within kingdoms and
+its skip prompts use normal input, as do player choices, purchases, and
+travel destination selection.
 
 ```sh
 cd Mod
@@ -33,9 +33,9 @@ the travel path.
   selected destination actually loads and an unchecked location reaches AP.
 - On a disposable fresh profile, check the opening cinematic and first Cappy
   conversation, then confirm the first wire still enters the seeded kingdom.
-- Check an ordinary NPC and a shop greeting. Verify a shop purchase prompt
-  and a story/route choice remain manual, and that receipt and reward
-  animations still complete.
+- Check that an ordinary NPC, a shop greeting, a shop purchase prompt and
+  a story or route choice use manual input. Check that NPC chat during an
+  Odyssey flight can advance automatically.
 - Replay with FAST_STORY off and verify manual cutscene skip still works.
 - A scene with its own bespoke skip implementation may not use the two
   shared states; record any missed + Skip prompts, rather than globally

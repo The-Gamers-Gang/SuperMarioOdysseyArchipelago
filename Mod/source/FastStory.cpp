@@ -14,6 +14,8 @@ bool isTriggerDemoCancel(const al::IUseSceneObjHolder*);
 bool isTriggerUiDecide(const al::IUseSceneObjHolder*);
 }
 
+bool fastStoryIsInKingdomTalk();
+
 namespace {
 template <typename T>
 T loadField(const void* object, std::size_t offset) {
@@ -54,12 +56,14 @@ extern "C" bool fastStoryCinematicDecide(const al::IUseSceneObjHolder* arg, cons
     return decideNativeSkip(arg, state);
 }
 extern "C" bool fastStoryStageGuide(const al::IUseSceneObjHolder* arg, const void* state) {
-    return rs::isTriggerAppearSkipGuide(arg) || hasNativeSkipWindow(state);
+    return rs::isTriggerAppearSkipGuide(arg) || (!fastStoryIsInKingdomTalk() && hasNativeSkipWindow(state));
 }
 extern "C" bool fastStoryStageTrigger(const al::IUseSceneObjHolder* arg, const void* state) {
-    return rs::isTriggerDemoCancel(arg) || hasNativeSkipWindow(state);
+    return rs::isTriggerDemoCancel(arg) || (!fastStoryIsInKingdomTalk() && hasNativeSkipWindow(state));
 }
 extern "C" bool fastStoryStageDecide(const al::IUseSceneObjHolder* arg, const void* state) {
+    if (fastStoryIsInKingdomTalk())
+        return rs::isTriggerUiDecide(arg);
     return decideNativeSkip(arg, state);
 }
 

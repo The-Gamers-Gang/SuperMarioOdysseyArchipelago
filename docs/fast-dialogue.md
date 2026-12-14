@@ -1,22 +1,19 @@
 # Fast Story dialogue QA (Odyssey 1.0.0)
 
-With FAST_STORY=1, ordinary NPC speech using the game's shared TalkMessage
-layout reveals its text and advances pages through the stock input branch.
-This is not limited to the first Cappy scene. Only the NPC path marks an
-active speaker, and active choice widgets block automatic input. No global
-controller state is changed. The existing dedicated skips remain separate.
+With `FAST_STORY=1`, NPC dialogue aboard the Odyssey during kingdom travel
+can reveal its text and advance pages automatically through the game's
+normal dialogue input branch. The hook is scoped to the travel conversation
+state, which the game uses separately from the parked Odyssey interior.
+Player choices and system messages stay manual.
 
-Crazy Cap uses a separate layout. Its ordinary greeting and new-item
-introduction reveal text and acknowledge the greeting icon through the
-native dialogue-only transition. Item selection, purchase decisions, exits,
-receipts, rewards, hints that use the system layout, and other system prompts
-remain manual. Bespoke subtitles and dialogue paths not using these callsites
-are not covered by this patch yet.
+NPC conversations in kingdoms, including Crazy Cap greetings and new-item
+introductions, use the game's normal controls. The in-kingdom talk state
+also preserves manual input when the game offers a cutscene skip prompt.
 
-On a disposable profile test a one-page NPC, a multi-page NPC and an NPC
-that presents a choice, plus all four Crazy Cap cases: first visit, re-entry,
-declined purchase and explicit accepted purchase. Verify no unexpected AP
-check when entering, leaving or declining; an accepted eligible purchase
-should send exactly the expected AP check. Also verify the opening, Cappy,
-manual input with FAST_STORY=0, and unmodified system prompts. The host tests
-and IPS checks do not substitute for an emulator playtest.
+For emulator QA, try a one-page conversation, a multi-page conversation,
+an NPC that presents a choice, and Crazy Cap's first-visit and re-entry
+greetings. Check that the parked Odyssey uses manual input and that dialogue
+on a flight to another kingdom can advance automatically. Verify manual
+skip still works on a skippable in-kingdom conversation, and check that an
+explicit eligible shop purchase issues the expected AP check. Repeat one
+flight with `FAST_STORY=0` to compare normal input.
