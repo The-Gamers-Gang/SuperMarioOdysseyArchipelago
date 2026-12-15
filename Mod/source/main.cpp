@@ -453,8 +453,10 @@ void drawMainHook(HakoniwaSequence* curSequence, sead::Viewport* viewport,
 }
 
 bool isGrabShine(GameDataHolderAccessor accessor, int shineIdx) {
+    const auto* curHintInfo = CustomGameDataFunction::getHintInfoByIndex(accessor, shineIdx);
+    if (!curHintInfo)
+        return false;
     const auto* file = accessor.mData->mGameDataFile;
-    const auto* curHintInfo = &file->mShineHintList[shineIdx];
     if (!curHintInfo->mIsGrand || (curHintInfo->mUniqueID == 159 && SaveProgress::scenario(file, 3) < 3)) {
         if (curHintInfo->mUniqueID == 205 && SaveProgress::scenario(file, 1) > 1 ||
             curHintInfo->mUniqueID == 129)
@@ -484,8 +486,11 @@ bool isGotShineByHintIdx(GameDataHolderAccessor accessor, int worldId, int hintI
 
 void sendShinePacket(GameDataHolderAccessor thisPtr, Shine* curShine) {
 
-    GameDataFile::HintInfo* curHintInfo =
-    &thisPtr.mData->mGameDataFile->mShineHintList[curShine->mShineIdx];
+    if (!curShine)
+        return;
+    const auto* curHintInfo = CustomGameDataFunction::getHintInfoByIndex(thisPtr, curShine->mShineIdx);
+    if (!curHintInfo)
+        return;
 
     Client::setRecentShine(curShine);
 

@@ -10,6 +10,7 @@
 #include "GameDataHolderWriter.h"
 #include "al/area/ChangeStageInfo.h"
 #include "game/GameData/GameDataFile.h"
+#include "game/GameData/ShineLookup.hpp"
 
 class GameDataFunction
 {
@@ -207,7 +208,7 @@ namespace CustomGameDataFunction {
     }
 
     static const GameDataFile::HintInfo* getHintInfoByIndex(GameDataHolderAccessor accessor, int index) {
-        return &accessor.mData->mGameDataFile->mShineHintList[index];
+        return ShineLookup::byIndex(accessor.mData, index);
     }
 
     static const GameDataFile::HintInfo* getHintInfoByIndex(al::LiveActor* actor, int index) {

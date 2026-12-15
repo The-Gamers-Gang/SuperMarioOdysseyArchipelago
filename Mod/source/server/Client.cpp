@@ -2872,8 +2872,11 @@ const char* Client::getShineReplacementText()
 
     Shine* curShine = sInstance->recentShine;
 
-    GameDataFile::HintInfo* info =
-        &accessor.mData->mGameDataFile->mShineHintList[curShine->mShineIdx];
+    if (!curShine)
+        return "";
+    const auto* info = CustomGameDataFunction::getHintInfoByIndex(accessor, curShine->mShineIdx);
+    if (!info)
+        return "";
 
     shineReplaceText curReplaceText;
 
@@ -2968,8 +2971,11 @@ int Client::getShineColor(Shine* curShine)
 
     GameDataHolderAccessor accessor(sInstance->mCurStageScene);
 
-    GameDataFile::HintInfo* info =
-        &accessor.mData->mGameDataFile->mShineHintList[curShine->mShineIdx];
+    if (!curShine)
+        return 99;
+    const auto* info = CustomGameDataFunction::getHintInfoByIndex(accessor, curShine->mShineIdx);
+    if (!info)
+        return 99;
 
     
     // Hint arts Uid is 0 on the moon object in the other world.
@@ -3619,7 +3625,7 @@ Shine* Client::findStageShine(int shineID) {
                 auto hintInfo =
                     CustomGameDataFunction::getHintInfoByIndex(curShine, curShine->mShineIdx);
                 
-                if (hintInfo->mUniqueID == shineID) {
+                if (hintInfo && hintInfo->mUniqueID == shineID) {
                     return curShine;
                 }
             }
