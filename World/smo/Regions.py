@@ -2,6 +2,7 @@ import typing
 from .KingdomOrder import EARLY_KINGDOMS, SHORT_KINGDOMS, PERMIT_NAMES, permit_bowser_quota
 from BaseClasses import Region
 from . import world_list
+from .Items import permit_moon_weights
 from .Options import SMOOptions
 from .Rules import (postgame_outfits, include_doctor_check, DOCTOR_CHECK, CaptureRule,
                     LUNCHEON_VOLCANO_ACCESS, MOON_WEDDING_ACCESS)
@@ -726,9 +727,9 @@ def create_regions(self, world, player):
                               lambda state, permit=PERMIT_NAMES[world_id]: state.has(permit, player))
             globe.connect(regCap, "Return to Cap")
             quota = permit_bowser_quota(self.short_route, self.moon_counts)
+            weights = permit_moon_weights(self.short_route, self.reachability_version)
             globe.connect(regBowser, "Pooled Moon Quota to Bowser",
-                          lambda state: sum(count_moons(self, state, kingdom, player)
-                                            for kingdom in selected) >= quota)
+                          lambda state: total_moons(self, state, player, weights) >= quota)
             if self.options.capture_sanity.value:
                 globe.connect(regCapRevisitCaptures, "Short Route Cap Capture Revisit")
         else:

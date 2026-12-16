@@ -26,6 +26,8 @@ SHORT_MARKER = 255
 PERMIT_KEY = "kingdom_permits"
 PERMIT_MARKER = 254
 PERMIT_PROTOCOL = 1
+# This is a slot rule change. The mod still receives the same permit bitmask.
+ALL_MOONS_VERSION = 4
 PERMIT_NAMES = {world_id: f"{kingdom} Kingdom Permit" for world_id, kingdom in SHORT_KINGDOMS.items()}
 PERMIT_IDS = {name: 9000 + world_id for world_id, name in PERMIT_NAMES.items()}
 PERMIT_WORLDS = {PERMIT_IDS[name]: world_id for world_id, name in PERMIT_NAMES.items()}

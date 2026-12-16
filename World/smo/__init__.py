@@ -11,7 +11,7 @@ from .Options import SMOOptions
 from .KingdomOrder import (EARLY_KINGDOMS, SLOT_KEY, validate_order,
                            SHORT_KINGDOMS, SHORT_KEY, roll_short_route, validate_short_route,
                            PERMIT_IDS, PERMIT_KEY, PERMIT_NAMES, PERMIT_WORLDS, permit_bowser_quota,
-                           LAKE_PAINTING_SLOT_KEY, has_lake_painting_route)
+                           ALL_MOONS_VERSION, LAKE_PAINTING_SLOT_KEY, has_lake_painting_route)
 from .Rules import CaptureRule, capture_location_requirements, set_rules
 from .Regions import create_regions
 from BaseClasses import Item, ItemClassification
@@ -288,6 +288,7 @@ class SMOWorld(World):
             self.short_route = roll_short_route(self.random, self.options.kingdoms_before_bowser.value,
                                                 starting_permits)
         if self.kingdom_permits:
+            self.reachability_version = ALL_MOONS_VERSION
             first_permit = PERMIT_NAMES[self.short_route[0]]
             inventory[first_permit] = max(1, inventory.get(first_permit, 0))
         if self.options.capture_sanity.value:
@@ -843,7 +844,7 @@ class SMOWorld(World):
         # Parse moon count requirements for each kingdom
         relevant_data["MoonCounts"] = slot_data["counts"]
         version = slot_data.get("reachability_version", 1)
-        if type(version) is not int or version not in (1, 2, 3):
+        if type(version) is not int or version not in (1, 2, 3, ALL_MOONS_VERSION):
             raise ValueError(f"Unsupported Odyssey reachability version: {version!r}")
         relevant_data["reachability_version"] = version
         relevant_data["EarlyKingdomOrder"] = validate_order(slot_data.get(SLOT_KEY, ()))

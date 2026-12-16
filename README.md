@@ -108,9 +108,12 @@ kingdom in the selected set and uses one of the configured slots.
 
 Intermediate departures still follow local story and ship requirements.
 The normal moon quotas of the selected kingdoms are added together to open
-Bowser's Kingdom. Any Power Moon, Story Moon, or Multi-Moon reward for a
-selected kingdom contributes to that shared total. Bowser's own quota still
-opens Moon Kingdom. Use `/permits` in the Odyssey client to see permit ownership
+Bowser's Kingdom. In new permit seeds, every moon item you receive counts,
+even from an unselected kingdom or Bowser's Kingdom. Power Moons, Story Moons
+and Power Stars count as one each. Multi-Moons count as three. Travel still
+requires permits. Opening Moon Kingdom still requires Bowser's own quota,
+including any Bowser moons you received early. Older seeds keep their original
+selected-kingdom rule. Use `/permits` in the Odyssey client to see permit ownership
 and pooled moon progress. Lake's courtyard painting check requires the Sand
 and Luncheon permits when it is present.
 

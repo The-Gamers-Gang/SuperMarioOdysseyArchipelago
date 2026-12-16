@@ -138,7 +138,8 @@ class KingdomsBeforeBowser(Range):
 class KingdomPermits(Toggle):
     """Use permits for intermediate kingdom travel on a short Moon route.
     Start with the first kingdom's permit and shuffle the other selected permits.
-    Combine the selected kingdoms' moon quotas into one quota to reach Bowser.
+    The selected kingdoms set the combined quota to reach Bowser. Moons from
+    any kingdom count toward it, including Bowser's own moons. Multi-Moons count as three.
     Requires the matching game mod and connector."""
     display_name = "Kingdom Permits"
 

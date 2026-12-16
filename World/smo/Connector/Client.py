@@ -13,7 +13,7 @@ from .Packets import PacketType, Packet, ItemType
 from .Transport import read_game_packet, write_game_packets
 from ..KingdomOrder import (LAKE_PAINTING_SLOT_KEY, SLOT_KEY, SHORT_KEY, SHORT_KINGDOMS, PERMIT_KEY,
                            PERMIT_WORLDS, permit_bowser_quota)
-from ..Items import moon_types
+from ..Items import moon_types, permit_moon_weights
 from ..Locations import LAKE_PAINTING_ID, LAKE_PAINTING_MOONS, PAINTING_MOON_IDS
 
 from .Data import inverse_shop_items, shop_items, get_item_type, worlds, world_alias, valid_warps, inverse_worlds, \
@@ -449,19 +449,15 @@ class SMOContext(CommonContext):
 
     def permit_progress(self):
         route = self.slot_data[SHORT_KEY]
-        moon_values = {}
-        for world_id in route:
-            name = SHORT_KINGDOMS[world_id]
-            for suffix, weight in (("Power Moon", 1), ("Story Moon", 1), ("Multi-Moon", 3)):
-                moon_type = moon_types.get(f"{name} {suffix}")
-                if moon_type is not None:
-                    moon_values[moon_type] = weight
+        weights = permit_moon_weights(route, self.slot_data.get("reachability_version", 1))
+        moon_values = {moon_types[name]: weight for name, weight in weights.items()}
         mask = 0
+        moons = 0
         for item in self.items_received:
+            moons += moon_values.get(item.item, 0)
             world_id = PERMIT_WORLDS.get(item.item)
             if world_id in route:
                 mask |= 1 << world_id
-        moons = sum(moon_values.get(item.item, 0) for item in self.items_received)
         quota = permit_bowser_quota(route, self.slot_data["counts"])
         return mask, moons, quota
 

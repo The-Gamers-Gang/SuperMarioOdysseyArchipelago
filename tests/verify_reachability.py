@@ -3,6 +3,7 @@ import json
 
 from verify_generation import CollectionState, SMOWorld, roll
 from BaseClasses import MultiWorld
+from worlds.smo.Items import moon_types
 from worlds.smo.KingdomOrder import PERMIT_NAMES
 from worlds.smo.Locations import TOURIST_STOPS
 
@@ -51,7 +52,7 @@ def short(n, permits=True, **options):
 
 def check_opening():
     slot = roll([short(4, shop_sanity="all")], 3).worlds[1].fill_slot_data()
-    assert slot["reachability_version"] == 3
+    assert slot["reachability_version"] == 4
     for first, keys in [(7, ["Spark Pylon", "Sherm"]), (1, ["T-Rex", "Broode's Chain Chomp"])]:
         for permits in (True, False):
             slot.update(short_kingdom_route=[first, 10], kingdom_permits=permits)
@@ -71,7 +72,7 @@ def check_opening():
             assert not set(TOURIST_STOPS).intersection(l.name for l in mw.get_locations())
 
     slot.update(short_kingdom_route=[7, 10], kingdom_permits=True)
-    for bad in (True, 4, "3"):
+    for bad in (True, 5, "3"):
         try:
             restore(dict(slot, reachability_version=bad))
         except ValueError as error:
@@ -83,6 +84,36 @@ def check_opening():
     assert can(old, inventory(old, "Frog"), 238)
     assert {881, 908} <= {l.address for l in old.get_locations()}
     assert old.worlds[1].fill_slot_data()["reachability_version"] == 1
+
+
+def check_permit_quota():
+    slot = roll([short(2, start_inventory={PERMIT_NAMES[1]: 1, PERMIT_NAMES[9]: 1})]).worlds[1].fill_slot_data()
+    assert set(slot["short_kingdom_route"]) == {1, 9}
+    # Cascade + Snow set a target of 15. Only the Cascade permit is held in this replay.
+    mw = restore(slot)
+    bowser = mw.get_entrance("Pooled Moon Quota to Bowser", 1).access_rule
+    moon = mw.get_entrance("Enter Moon", 1).access_rule
+    before = [PERMIT_NAMES[1], "Frog", "Coins", *(["Cascade Power Moon"] * 8), "Snow Power Moon",
+              "Sand Multi-Moon", "Sand Story Moon", "Power Star"]
+    assert not bowser(inventory(mw, *before))
+    at_target = inventory(mw, *before, "Bowser Power Moon")
+    assert bowser(at_target)
+    assert not mw.get_entrance("Permit to Snow", 1).access_rule(at_target)
+    assert not moon(inventory(mw, *before, *(["Bowser Power Moon"] * 7)))
+    assert moon(inventory(mw, *before, *(["Bowser Power Moon"] * 8)))
+
+    for name in moon_types:
+        required = 15 - (3 if "Multi-Moon" in name else 1)
+        assert not bowser(inventory(mw, name, *(["Cascade Power Moon"] * (required - 1)))), name
+        assert bowser(inventory(mw, name, *(["Cascade Power Moon"] * required))), name
+
+    for version in (1, 2, 3):
+        old = restore(dict(slot, reachability_version=version))
+        legacy = old.get_entrance("Pooled Moon Quota to Bowser", 1).access_rule
+        assert not legacy(inventory(old, *before, "Bowser Power Moon"))
+        assert legacy(inventory(old, *before, "Snow Multi-Moon", "Cascade Multi-Moon"))
+    linear = roll([short(2, False)]).worlds[1].fill_slot_data()
+    assert linear["reachability_version"] == 3
 
 
 def check_doors_and_tourists():
@@ -206,6 +237,7 @@ def check_fill():
 
 if __name__ == "__main__":
     check_opening()
+    check_permit_quota()
     check_doors_and_tourists()
     check_night_metro()
     check_postgame_outfit()

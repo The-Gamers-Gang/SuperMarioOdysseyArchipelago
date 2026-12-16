@@ -30,7 +30,44 @@ from unittest.mock import AsyncMock
 from worlds.smo.Connector.Client import SMOContext, handle_proxy, send_pending, victory_room_id
 from worlds.smo.Connector.Packets import Packet, PacketType, ItemType
 from worlds.smo.Connector.Transport import read_game_packet
-from NetUtils import NetworkPlayer
+from NetUtils import NetworkItem, NetworkPlayer
+
+
+async def test_permit_quota():
+    ctx = SMOContext(None, None)
+    ctx.slot_data = dict(kingdom_permits=True, short_kingdom_route=[1, 9], reachability_version=4,
+                         counts=SMOWorld.moon_counts, coin_values={})
+    ctx.proxy_guid = bytes(16)
+
+    def receive(*names):
+        index = len(ctx.items_received)
+        # CommonContext updates the inventory before calling on_package. Use remote rewards.
+        items = [NetworkItem(SMOWorld.item_name_to_id[name], index + i, 2, 1) for i, name in enumerate(names)]
+        ctx.items_received.extend(items)
+        ctx.on_package("ReceivedItems", dict(index=index, items=items))
+
+    def masks():
+        return [msg.packet.mask for msg in ctx.proxy_msgs if msg.header.packet_type == PacketType.PermitState]
+
+    try:
+        receive("Cascade Kingdom Permit", "Sand Kingdom Permit", "Frog", *(["Cascade Power Moon"] * 8),
+                "Snow Power Moon", "Sand Multi-Moon", "Sand Story Moon", "Power Star")
+        assert ctx.permit_progress() == (1 << 1, 14, 15)
+        assert masks() == [1 << 1]
+        receive("Bowser Power Moon")
+        assert ctx.player_data.item_index == len(ctx.items_received)
+        assert ctx.permit_progress() == (1 << 1, 15, 15)
+        assert masks() == [1 << 1, (1 << 1) | (1 << 12)]
+        ctx.forward_permit_state()
+        assert len(masks()) == 2
+        for version in (3, 2, 1, None):
+            if version is None:
+                del ctx.slot_data["reachability_version"]
+            else:
+                ctx.slot_data["reachability_version"] = version
+            assert ctx.permit_progress() == (1 << 1, 9, 15)
+    finally:
+        await ctx.shutdown()
 
 
 async def test_delivery():
@@ -134,4 +171,5 @@ async def test_delivery():
     print("Loopback handshake, stage replay, send failure, acknowledgements, purchase and room isolation passed.")
 
 
+asyncio.run(test_permit_quota())
 asyncio.run(test_delivery())
