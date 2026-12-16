@@ -1,5 +1,5 @@
 from BaseClasses import CollectionState
-from.Items import outfits, shop_items, moon_types
+from .Items import outfits, shop_items, moon_weights
 
 def count_moons(self, state: CollectionState, kingdom : str, player: int) -> int:
     """ Counts the number of in logic moons available for a given kingdom.
@@ -23,22 +23,8 @@ def count_moons(self, state: CollectionState, kingdom : str, player: int) -> int
     return amt
 
 
-def total_moons(self, state: CollectionState, player: int) -> int:
-    """Returns the cumulative count of items from an item group present in state.
-        Args:
-            self: SMOWorld object for this player's world.
-            state: The CollectionState of the current player.
-            player: The index of this world's player.
-        Return:
-            The number of total in logic power moons.
-    """
-    amt = 0
-    player_prog_items = state.prog_items[player]
-    for item_name in self.multiworld.worlds[player].item_names:
-        if item_name in moon_types:
-            amt += player_prog_items[item_name] if "Multi-Moon" not in item_name else player_prog_items[item_name] * 3
-
-    #print (amt)
-    return amt
+def total_moons(self, state: CollectionState, player: int, weights=moon_weights) -> int:
+    """Count received moon items for this player, including three per Multi-Moon."""
+    return sum(state.count(name, player) * weight for name, weight in weights.items())
 
 

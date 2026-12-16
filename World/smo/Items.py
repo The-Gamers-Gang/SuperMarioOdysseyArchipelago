@@ -1,4 +1,5 @@
 from BaseClasses import Item, ItemClassification
+from .KingdomOrder import ALL_MOONS_VERSION, SHORT_KINGDOMS
 from .Locations import shop_locations_table, loc_Post_Cloud, loc_Moon_Post_Moon, loc_Captures
 
 
@@ -51,6 +52,18 @@ moon_types = {
     "Mushroom Multi-Moon": 36,
     "Dark Side Multi-Moon": 38,
 }
+
+moon_weights = {name: 3 if name.endswith(" Multi-Moon") else 1 for name in moon_types}
+
+
+def permit_moon_weights(route, reachability_version):
+    """Use the same moon rewards for AP reachability and the client's Bowser bit."""
+    if reachability_version >= ALL_MOONS_VERSION:
+        return moon_weights
+    # Older seeds counted only rewards named for a selected intermediate kingdom.
+    prefixes = tuple(f"{SHORT_KINGDOMS[world_id]} " for world_id in route)
+    return {name: weight for name, weight in moon_weights.items() if name.startswith(prefixes)}
+
 
 moon_item_table = {
     **loc_Post_Cloud,
