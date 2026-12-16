@@ -141,6 +141,7 @@ public:
     // checks if odyssey is crashed
     static bool isCrashHome(GameDataHolderAccessor);
     static void crashHome(GameDataHolderWriter);
+    static bool isFindKoopa(GameDataHolderAccessor);
     static bool isBossAttackedHome(GameDataHolderAccessor);
     static void bossAttackHome(GameDataHolderWriter);
 
