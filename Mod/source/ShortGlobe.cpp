@@ -156,6 +156,9 @@ extern "C" bool shortGlobeWarp(GameDataHolderWriter writer, const char* stage,
     const int current = file ? file->mCurWorldID : -1;
     const bool explicitWarp = pendingSelection.consume(Client::getShortKingdomRoute(),
         rocket, file, current, selected, stage);
+    GameDataHolderAccessor accessor;
+    accessor.mData = writer.mData;
+    prepareShortGlobeWarp<GameDataFunction>(explicitWarp, accessor);
     const auto previous = activeSelection;
     activeSelection = explicitWarp ? ExplicitGlobeSelection{rocket, file, current, selected}
                                    : ExplicitGlobeSelection{};
